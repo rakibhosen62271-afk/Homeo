@@ -1,0 +1,15 @@
+// অফলাইনে অ্যাপ খোলার জন্য। নেট থাকলে নতুন ফাইল আনে, না থাকলে জমানো ফাইল দেয়।
+const CACHE='homeo-v1';
+const SDK=['app','auth','firestore'].map(n=>`https://www.gstatic.com/firebasejs/10.12.2/firebase-${n}.js`);
+self.addEventListener('install',e=>e.waitUntil(
+  caches.open(CACHE).then(c=>c.addAll(['./','manifest.json','icon.png',...SDK])).then(()=>self.skipWaiting())
+));
+self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
+self.addEventListener('fetch',e=>{
+  const u=new URL(e.request.url);
+  if(e.request.method!=='GET'||(u.origin!==location.origin&&u.hostname!=='www.gstatic.com'))return;
+  e.respondWith(fetch(e.request).then(r=>{
+    if(r.ok){const copy=r.clone();caches.open(CACHE).then(c=>c.put(e.request,copy));}
+    return r;
+  }).catch(()=>caches.match(e.request,{ignoreSearch:true})));
+});

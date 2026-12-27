@@ -1,0 +1,12 @@
+{
+  "name": "হোমিও ক্লিনিক",
+  "short_name": "হোমিও",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f2f6f5",
+  "theme_color": "#0f766e",
+  "icons": [
+    { "src": "icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

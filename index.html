@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0f766e">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.png">
+<title>হোমিও ক্লিনিক</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:#f2f6f5;color:#17302d;font-size:16px}
+header{background:#0f766e;color:#fff;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0}
+header button{background:none;border:1px solid #fff8;color:#fff;padding:6px 12px;margin:0;width:auto}
+main{padding:12px 12px 90px}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#fff;border-top:1px solid #ddd}
+nav button{flex:1;background:none;color:#667;margin:0;border-radius:0;padding:14px 2px;font-size:14px}
+nav button.on{color:#0f766e;font-weight:700;border-top:3px solid #0f766e}
+.card{background:#fff;border-radius:12px;padding:12px;margin-bottom:10px;box-shadow:0 1px 3px #0001}
+.row{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px}
+.grid .card{margin:0}
+.big{font-size:24px;font-weight:700;color:#0f766e}
+small{color:#667}
+.red{color:#c0392b}
+h3{margin:16px 4px 8px}
+input,select,textarea{width:100%;padding:11px;margin:4px 0 8px;border:1px solid #bccbc8;border-radius:8px;font:inherit;background:#fff}
+button{width:100%;padding:11px;margin:4px 0;border:0;border-radius:8px;background:#0f766e;color:#fff;font:inherit}
+button.alt{background:#e3efed;color:#0f766e}
+button.del{background:#fdecea;color:#c0392b}
+button.sm{width:auto;padding:7px 12px}
+#sheet{position:fixed;inset:0;background:#f2f6f5;overflow:auto;padding:16px;z-index:5}
+.center{max-width:380px;margin:60px auto;padding:16px;text-align:center}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div id="gate" class="center">লোড হচ্ছে...</div>
+<div id="app" hidden>
+<header><b>হোমিও ক্লিনিক</b><button data-a="settings">সেটিংস</button></header>
+<main id="main"></main>
+<nav id="nav"></nav>
+</div>
+<div id="sheet" hidden></div>
+
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {initializeFirestore,persistentLocalCache,collection,doc,onSnapshot,writeBatch,increment} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const app=initializeApp({
+  apiKey:"AIzaSyDzdA63EY7DWn_HMTob-azYH8q0s-9YaGA",
+  authDomain:"homeo-clinic-df4d3.firebaseapp.com",
+  projectId:"homeo-clinic-df4d3",
+  storageBucket:"homeo-clinic-df4d3.firebasestorage.app",
+  messagingSenderId:"972397647552",
+  appId:"1:972397647552:web:b3396ebadc07101a387f25"
+});
+const auth=getAuth(app);
+const db=initializeFirestore(app,{localCache:persistentLocalCache()});
+
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+const num=v=>Number(v)||0;
+const data={medicines:[],patients:[],visits:[],stocklog:[]};
+let uid,tab='home',unsub=[],unlocked=false,q='',from=today().slice(0,8)+'01',to=today();
+
+const col=n=>collection(db,'clinic','main',n);
+const ref=(n,id)=>id?doc(db,'clinic','main',n,id):doc(col(n));
+const find=(n,id)=>data[n].find(x=>x.id===id);
+/* ইন্টারনেট না থাকলেও ফোনে সাথে সাথে সেভ হয়, পরে অনলাইনে যায় */
+const save=b=>b.commit().catch(e=>alert('সেভ হয়নি: '+e.message));
+
+/* ---------- লগইন ও PIN ---------- */
+const hash=async t=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(uid+t)))).map(x=>x.toString(16).padStart(2,'0')).join('');
+const pinKey=()=>'pin_'+uid;
+
+onAuthStateChanged(auth,user=>{
+  unsub.forEach(f=>f());unsub=[];
+  Object.keys(data).forEach(k=>data[k]=[]);
+  $('#sheet').hidden=true;
+  if(!user){uid=null;unlocked=false;return loginScreen();}
+  uid=user.uid;
+  Object.keys(data).forEach(n=>unsub.push(onSnapshot(col(n),s=>{
+    data[n]=s.docs.map(d=>({id:d.id,...d.data()}));
+    if(unlocked)render();
+  },e=>alert('ডাটা আনা যায়নি: '+e.message))));
+  if(!unlocked && localStorage.getItem(pinKey()))pinScreen();else open_();
+});
+
+function gate(html){$('#app').hidden=true;$('#gate').hidden=false;$('#gate').innerHTML=html;}
+function open_(){unlocked=true;$('#gate').hidden=true;$('#app').hidden=false;render();}
+
+/* মোবাইল নম্বরকে ভেতরে ইমেইলের মতো করে ব্যবহার করা হয়, তাই SMS খরচ লাগে না */
+const DOMAIN='@homeo.local';
+const phoneOf=v=>v.replace(/[০-৯]/g,d=>'০১২৩৪৫৬৭৮৯'.indexOf(d)).replace(/\D/g,'').replace(/^88/,'');
+function loginScreen(){
+  gate(`<h2>হোমিও ক্লিনিক</h2><form id="f"><input name="m" type="tel" inputmode="numeric" placeholder="মোবাইল নম্বর (01XXXXXXXXX)" required><input name="p" type="password" placeholder="পাসওয়ার্ড" required><button>লগইন</button></form>`);
+  $('#f').onsubmit=async ev=>{ev.preventDefault();const f=ev.target;
+    const m=phoneOf(f.m.value);
+    if(!/^01\d{9}$/.test(m))return alert('১১ সংখ্যার মোবাইল নম্বর দিন');
+    try{unlocked=true;await signInWithEmailAndPassword(auth,m+DOMAIN,f.p.value);}
+    catch(e){unlocked=false;alert('লগইন হয়নি: '+e.code);}
+  };
+}
+function pinScreen(){
+  gate(`<h2>PIN দিন</h2><form id="f"><input name="p" type="password" inputmode="numeric" required><button>খুলুন</button></form><button class="alt" id="forgot">PIN ভুলে গেছি</button>`);
+  $('#f').onsubmit=async ev=>{ev.preventDefault();
+    if(await hash(ev.target.p.value)===localStorage.getItem(pinKey()))open_();else alert('PIN ভুল');};
+  $('#forgot').onclick=()=>{localStorage.removeItem(pinKey());signOut(auth);};
+}
+/* অ্যাপ থেকে ১ মিনিটের বেশি বাইরে থাকলে আবার PIN চাইবে */
+let left=0;
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden)left=Date.now();
+  else if(uid&&unlocked&&localStorage.getItem(pinKey())&&Date.now()-left>60000){unlocked=false;$('#sheet').hidden=true;pinScreen();}
+});
+
+/* ---------- হিসাব ---------- */
+const dueOf=pid=>data.visits.filter(v=>v.patientId===pid).reduce((s,v)=>s+num(v.bill)-num(v.paid),0);
+const follows=()=>data.visits.filter(v=>v.followUp&&!v.followDone).sort((a,b)=>a.followUp.localeCompare(b.followUp));
+function summary(a,b){
+  const vs=data.visits.filter(v=>v.date>=a&&v.date<=b), real=vs.filter(v=>v.type!=='payment');
+  const dis={},out={},inn={};
+  real.forEach(v=>{const k=v.disease||'উল্লেখ নেই';dis[k]=(dis[k]||0)+1;});
+  data.stocklog.filter(l=>l.date>=a&&l.date<=b).forEach(l=>{const t=l.type==='in'?inn:out;t[l.name]=(t[l.name]||0)+num(l.qty);});
+  return{count:real.length,cash:vs.reduce((s,v)=>s+num(v.paid),0),dis,out,inn};
+}
+const table=(o,unit)=>Object.entries(o).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<div class="row"><span>${esc(k)}</span><b>${v} ${unit}</b></div>`).join('')||'<small>কিছু নেই</small>';
+
+/* ---------- স্ক্রিন ---------- */
+const tabs={home:'আজ',med:'ওষুধ',pat:'রোগী',fol:'ফলোআপ',rep:'রিপোর্ট'};
+function render(){
+  $('#nav').innerHTML=Object.entries(tabs).map(([k,v])=>`<button data-a="tab" data-id="${k}" class="${k===tab?'on':''}">${v}</button>`).join('');
+  const m=$('#main'), active=document.activeElement?.id;
+  if(tab==='home'){
+    const s=summary(today(),today()), f=follows().filter(v=>v.followUp<=today());
+    const low=data.medicines.filter(x=>num(x.stock)<=num(x.low));
+    m.innerHTML=`<div class="grid"><div class="card">আজকের রোগী<div class="big">${s.count}</div></div><div class="card">আজকের আদায়<div class="big">৳${s.cash}</div></div><div class="card">ফলোআপ বাকি<div class="big">${f.length}</div></div><div class="card">স্টক কম<div class="big red">${low.length}</div></div></div>
+    <h3>আজ কোন রোগে কতজন</h3><div class="card">${table(s.dis,'জন')}</div>
+    <h3>আজ কোন ওষুধ গেল</h3><div class="card">${table(s.out,'')}</div>
+    <h3>আজ কোন ওষুধ এলো</h3><div class="card">${table(s.inn,'')}</div>
+    <h3>স্টক কম</h3><div class="card">${low.map(x=>`<div class="row"><span>${esc(x.name)} ${esc(x.power)}</span><b class="red">${num(x.stock)}</b></div>`).join('')||'<small>সব ঠিক আছে</small>'}</div>`;
+  }
+  if(tab==='med'||tab==='pat'){
+    m.innerHTML=`<button data-a="${tab==='med'?'medForm':'patForm'}">+ নতুন ${tab==='med'?'ওষুধ':'রোগী'}</button><input id="q" placeholder="খুঁজুন..." value="${esc(q)}"><div id="list"></div>`;
+    $('#q').oninput=e=>{q=e.target.value;list();};
+    list();
+    if(active==='q'){const i=$('#q');i.focus();i.setSelectionRange(q.length,q.length);}
+  }
+  if(tab==='fol'){
+    m.innerHTML=follows().map(v=>{const p=find('patients',v.patientId)||{};return`<div class="card"><div class="row"><b>${esc(v.patientName)}</b><span class="${v.followUp<=today()?'red':''}">${esc(v.followUp)}</span></div><small>${esc(v.disease)}</small><div class="row"><a href="tel:${esc(p.phone)}">${esc(p.phone)}</a><span><button class="sm alt" data-a="patient" data-id="${v.patientId}">দেখুন</button> <button class="sm" data-a="done" data-id="${v.id}">হয়ে গেছে</button></span></div></div>`;}).join('')||'<div class="card">কোনো ফলোআপ নেই</div>';
+  }
+  if(tab==='rep'){
+    const s=summary(from,to), due=data.patients.reduce((a,p)=>a+Math.max(0,dueOf(p.id)),0);
+    m.innerHTML=`<div class="card">শুরু<input type="date" id="from" value="${from}">শেষ<input type="date" id="to" value="${to}"></div>
+    <div class="grid"><div class="card">মোট ভিজিট<div class="big">${s.count}</div></div><div class="card">মোট আদায়<div class="big">৳${s.cash}</div></div></div>
+    <div class="card">সব মিলিয়ে বাকি<div class="big red">৳${due}</div></div>
+    <h3>রোগ অনুযায়ী</h3><div class="card">${table(s.dis,'জন')}</div><h3>ওষুধ গেল</h3><div class="card">${table(s.out,'')}</div><h3>ওষুধ এলো</h3><div class="card">${table(s.inn,'')}</div>`;
+    $('#from').onchange=e=>{from=e.target.value;render();};
+    $('#to').onchange=e=>{to=e.target.value;render();};
+  }
+}
+function list(){
+  const k=q.toLowerCase(), has=(...a)=>a.join(' ').toLowerCase().includes(k);
+  $('#list').innerHTML=(tab==='med'
+    ?data.medicines.filter(x=>has(x.name,x.power,x.use)).sort((a,b)=>a.name.localeCompare(b.name)).map(x=>`<div class="card"><div class="row"><b>${esc(x.name)} ${esc(x.power)}</b><span class="big ${num(x.stock)<=num(x.low)?'red':''}">${num(x.stock)}</span></div><small>${esc(x.use)}</small><div class="row"><button class="alt" data-a="stock" data-id="${x.id}" data-t="in">+ এলো</button><button class="alt" data-a="stock" data-id="${x.id}" data-t="out">− গেল</button><button class="alt" data-a="medForm" data-id="${x.id}">বদলান</button></div></div>`)
+    :data.patients.filter(p=>has(p.name,p.phone,p.address)).sort((a,b)=>a.name.localeCompare(b.name)).map(p=>`<div class="card row" data-a="patient" data-id="${p.id}"><div><b>${esc(p.name)}</b><br><small>${esc(p.phone)} ${esc(p.address)}</small></div>${dueOf(p.id)>0?`<b class="red">বাকি ৳${dueOf(p.id)}</b>`:''}</div>`)
+  ).join('')||'<div class="card">কিছু পাওয়া যায়নি</div>';
+}
+
+/* ---------- ফর্ম ---------- */
+function sheet(title,html,onSubmit){
+  const s=$('#sheet');s.hidden=false;s.scrollTop=0;
+  s.innerHTML=`<div class="row"><h3>${title}</h3><button class="sm alt" data-a="close">✕ বন্ধ</button></div>${html}`;
+  const f=s.querySelector('form');
+  if(f)f.onsubmit=e=>{e.preventDefault();onSubmit(f);};
+}
+const close_=()=>{$('#sheet').hidden=true;};
+const field=(label,name,val='',type='text',extra='')=>`<label>${label}<input name="${name}" type="${type}" value="${esc(val)}" ${extra}></label>`;
+
+function medForm(id){
+  const x=id?find('medicines',id):{};
+  sheet(id?'ওষুধ বদলান':'নতুন ওষুধ',`<form>${field('ওষুধের নাম','name',x.name,'text','required')}${field('শক্তি (30, 200, Q)','power',x.power)}${field('কোন সমস্যায় দেন','use',x.use)}${id?'':field('এখন স্টকে কত','stock',0,'number','min="0"')}${field('কততে নামলে সতর্ক করবে','low',x.low??2,'number','min="0"')}<button>সেভ</button></form>${id?`<button class="del" data-a="delMed" data-id="${id}">ওষুধ মুছুন</button>`:''}`,f=>{
+    const d={name:f.name.value.trim(),power:f.power.value.trim(),use:f.use.value.trim(),low:num(f.low.value)};
+    const b=writeBatch(db),r=ref('medicines',id);
+    if(id)b.update(r,d);else b.set(r,{...d,stock:num(f.stock.value)});
+    save(b);close_();
+  });
+}
+const logStock=(b,med,qty,type,date,visitId='')=>{
+  b.set(ref('stocklog'),{medId:med.id,name:(med.name+' '+(med.power||'')).trim(),qty,type,date,visitId});
+  b.update(ref('medicines',med.id),{stock:increment(type==='in'?qty:-qty)});
+};
+function stockForm(id,type){
+  const x=find('medicines',id);
+  sheet(`${esc(x.name)} ${type==='in'?'এলো':'গেল'}`,`<form>${field('পরিমাণ','qty','','number','min="1" required')}${field('তারিখ','date',today(),'date','required')}<button>সেভ</button></form>`,f=>{
+    const b=writeBatch(db);logStock(b,x,num(f.qty.value),type,f.date.value);save(b);close_();
+  });
+}
+function patForm(id){
+  const p=id?find('patients',id):{};
+  sheet(id?'রোগীর তথ্য বদলান':'নতুন রোগী',`<form>${field('নাম','name',p.name,'text','required')}${field('ফোন','phone',p.phone,'tel')}${field('বয়স','age',p.age,'number')}${field('ঠিকানা','address',p.address)}<button>সেভ</button></form>`,f=>{
+    const d={name:f.name.value.trim(),phone:f.phone.value.trim(),age:f.age.value,address:f.address.value.trim()};
+    const b=writeBatch(db),r=ref('patients',id);b.set(r,d);save(b);patient(r.id,d);
+  });
+}
+function patient(id,fresh){
+  const p=find('patients',id)||{id,...fresh};
+  const vs=data.visits.filter(v=>v.patientId===id).sort((a,b)=>b.date.localeCompare(a.date));
+  const due=dueOf(id);
+  sheet(esc(p.name),`<div class="card">বয়স: ${esc(p.age)}<br>ফোন: <a href="tel:${esc(p.phone)}">${esc(p.phone)}</a><br>ঠিকানা: ${esc(p.address)}<br><b class="red">বাকি: ৳${due}</b></div>
+  <button data-a="visit" data-id="${id}">+ নতুন ভিজিট</button>${due>0?`<button class="alt" data-a="pay" data-id="${id}">বাকি জমা নিন</button>`:''}<button class="alt" data-a="patForm" data-id="${id}">তথ্য বদলান</button>
+  <h3>আগের ইতিহাস</h3>${vs.map(v=>`<div class="card"><div class="row"><b>${esc(v.date)}</b><button class="sm del" data-a="delVisit" data-id="${v.id}">মুছুন</button></div>${v.type==='payment'?`বাকি জমা ৳${num(v.paid)}`:`<b>${esc(v.disease)}</b><br>${(v.meds||[]).map(m=>`${esc(m.name)} × ${m.qty}`).join(', ')}<br><small>${esc(v.note)}</small><br>বিল ৳${num(v.bill)}, জমা ৳${num(v.paid)}${v.followUp?`<br>ফলোআপ: ${esc(v.followUp)}`:''}`}</div>`).join('')||'<div class="card">কোনো ভিজিট নেই</div>'}
+  ${vs.length?'':`<button class="del" data-a="delPat" data-id="${id}">রোগী মুছুন</button>`}`);
+}
+function visitForm(pid){
+  const p=find('patients',pid);if(!p)return;
+  const opts='<option value="">ওষুধ বাছুন</option>'+[...data.medicines].sort((a,b)=>a.name.localeCompare(b.name)).map(m=>`<option value="${m.id}">${esc(m.name)} ${esc(m.power)} (আছে ${num(m.stock)})</option>`).join('');
+  const line=()=>`<div class="row line"><select>${opts}</select><input type="number" min="1" value="1" style="width:80px"></div>`;
+  const diseases=[...new Set(data.visits.map(v=>v.disease).filter(Boolean))].map(d=>`<option value="${esc(d)}">`).join('');
+  sheet('নতুন ভিজিট: '+esc(p.name),`<form>${field('তারিখ','date',today(),'date','required')}${field('রোগ','disease','','text','required list="dl"')}<datalist id="dl">${diseases}</datalist><label>লক্ষণ / নোট<textarea name="note"></textarea></label><div id="lines">${line()}</div><button type="button" class="alt" id="more">+ আরেকটা ওষুধ</button>${field('মোট বিল (৳)','bill','','number','min="0"')}${field('আজ জমা (৳)','paid','','number','min="0"')}${field('ফলোআপ তারিখ (দরকার হলে)','follow','','date')}<button>সেভ</button></form>`,f=>{
+    const b=writeBatch(db),r=ref('visits'),meds=[];
+    f.querySelectorAll('.line').forEach(l=>{
+      const m=find('medicines',l.querySelector('select').value),qty=num(l.querySelector('input').value);
+      if(m&&qty>0){meds.push({id:m.id,name:(m.name+' '+(m.power||'')).trim(),qty});logStock(b,m,qty,'out',f.date.value,r.id);}
+    });
+    b.set(r,{patientId:pid,patientName:p.name,date:f.date.value,disease:f.disease.value.trim(),note:f.note.value.trim(),meds,bill:num(f.bill.value),paid:num(f.paid.value),followUp:f.follow.value,followDone:false});
+    save(b);patient(pid);
+  });
+  $('#more').onclick=()=>$('#lines').insertAdjacentHTML('beforeend',line());
+}
+function payForm(pid){
+  sheet('বাকি জমা',`<form>${field('কত টাকা','paid','','number',`min="1" max="${dueOf(pid)}" required`)}<button>সেভ</button></form>`,f=>{
+    const b=writeBatch(db),p=find('patients',pid);
+    b.set(ref('visits'),{type:'payment',patientId:pid,patientName:p.name,date:today(),bill:0,paid:num(f.paid.value)});
+    save(b);patient(pid);
+  });
+}
+function delVisit(id){
+  if(!confirm('মুছবেন? ওষুধ স্টকে ফেরত যাবে।'))return;
+  const v=find('visits',id),b=writeBatch(db);
+  b.delete(ref('visits',id));
+  data.stocklog.filter(l=>l.visitId===id).forEach(l=>{
+    b.delete(ref('stocklog',l.id));
+    if(find('medicines',l.medId))b.update(ref('medicines',l.medId),{stock:increment(num(l.qty))});
+  });
+  save(b);patient(v.patientId);
+}
+function settings(){
+  sheet('সেটিংস',`<div class="card"><small>${esc(auth.currentUser.email.split('@')[0])}</small></div><form>${field('নতুন অ্যাপ PIN (কমপক্ষে ৪ সংখ্যা)','pin','','password','inputmode="numeric" minlength="4" required')}<button>PIN সেট করুন</button></form><button class="alt" data-a="backup">ব্যাকআপ ফাইল নামান</button><button class="del" data-a="logout">লগআউট</button>`,async f=>{
+    localStorage.setItem(pinKey(),await hash(f.pin.value));alert('PIN সেট হয়েছে');close_();
+  });
+}
+function backup(){
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,1)],{type:'application/json'}));
+  a.download='homeo-backup-'+today()+'.json';a.click();
+}
+
+document.addEventListener('click',e=>{
+  const el=e.target.closest('[data-a]');if(!el)return;
+  const {a,id,t}=el.dataset;
+  const remove=(n)=>{if(confirm('সত্যিই মুছবেন?')){const b=writeBatch(db);b.delete(ref(n,id));save(b);close_();}};
+  ({tab:()=>{tab=id;q='';render();scrollTo(0,0);},close:close_,settings,backup,
+    logout:()=>{if(confirm('লগআউট করবেন?'))signOut(auth);},
+    medForm:()=>medForm(id),stock:()=>stockForm(id,t),patForm:()=>patForm(id),patient:()=>patient(id),
+    visit:()=>visitForm(id),pay:()=>payForm(id),delVisit:()=>delVisit(id),
+    delMed:()=>remove('medicines'),delPat:()=>remove('patients'),
+    done:()=>{const b=writeBatch(db);b.update(ref('visits',id),{followDone:true});save(b);}
+  })[a]?.();
+});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
