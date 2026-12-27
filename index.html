@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0f766e">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.png">
-<title>হোমিও ক্লিনিক</title>
+<title>সেবা হোমিও হল</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;font-family:system-ui,sans-serif;background:#f2f6f5;color:#17302d;font-size:16px}
@@ -37,7 +37,7 @@ button.sm{width:auto;padding:7px 12px}
 <body>
 <div id="gate" class="center">লোড হচ্ছে...</div>
 <div id="app" hidden>
-<header><b>হোমিও ক্লিনিক</b><button data-a="settings">সেটিংস</button></header>
+<header><b>সেবা হোমিও হল</b><button data-a="settings">সেটিংস</button></header>
 <main id="main"></main>
 <nav id="nav"></nav>
 </div>
@@ -96,7 +96,7 @@ function open_(){unlocked=true;$('#gate').hidden=true;$('#app').hidden=false;ren
 const DOMAIN='@homeo.local';
 const phoneOf=v=>v.replace(/[০-৯]/g,d=>'০১২৩৪৫৬৭৮৯'.indexOf(d)).replace(/\D/g,'').replace(/^88/,'');
 function loginScreen(){
-  gate(`<h2>হোমিও ক্লিনিক</h2><form id="f"><input name="m" type="tel" inputmode="numeric" placeholder="মোবাইল নম্বর (01XXXXXXXXX)" required><input name="p" type="password" placeholder="পাসওয়ার্ড" required><button>লগইন</button></form>`);
+  gate(`<h2>সেবা হোমিও হল</h2><form id="f"><input name="m" type="tel" inputmode="numeric" placeholder="মোবাইল নম্বর (01XXXXXXXXX)" required><input name="p" type="password" placeholder="পাসওয়ার্ড" required><button>লগইন</button></form>`);
   $('#f').onsubmit=async ev=>{ev.preventDefault();const f=ev.target;
     const m=phoneOf(f.m.value);
     if(!/^01\d{9}$/.test(m))return alert('১১ সংখ্যার মোবাইল নম্বর দিন');
