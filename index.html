@@ -39,6 +39,9 @@ button.sm{width:auto;padding:7px 12px}
 [hidden]{display:none!important}
 #banner{background:#b45309;color:#fff;padding:10px 16px;font-weight:700}
 .sw{display:flex;gap:10px;margin:8px 0}.sw button{height:44px;border:3px solid transparent}.sw button.on{border-color:var(--tx)}
+.pick{display:block;background:var(--soft);border-radius:8px;padding:11px;margin:4px 0;text-align:center}
+#photos{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:10px}#photos img{width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:8px}
+#viewer{position:fixed;inset:0;background:var(--bg);color:var(--tx);overflow:auto;padding:10px;z-index:9}#viewer img{width:100%}
 </style>
 </head>
 <body>
@@ -54,7 +57,7 @@ button.sm{width:auto;padding:7px 12px}
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {initializeFirestore,persistentLocalCache,collection,doc,onSnapshot,writeBatch,increment} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {initializeFirestore,persistentLocalCache,collection,doc,onSnapshot,writeBatch,increment,query,where} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const app=initializeApp({
   apiKey:"AIzaSyDzdA63EY7DWn_HMTob-azYH8q0s-9YaGA",
@@ -85,7 +88,7 @@ const hash=async t=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-25
 const pinKey=()=>'pin_'+uid;
 
 onAuthStateChanged(auth,user=>{
-  unsub.forEach(f=>f());unsub=[];
+  unsub.forEach(f=>f());unsub=[];stopPhotos();$('#viewer')?.remove();
   Object.keys(data).forEach(k=>data[k]=[]);
   $('#sheet').hidden=true;
   if(!user){uid=null;unlocked=false;return loginScreen();}
@@ -123,9 +126,12 @@ function pinScreen(){
 }
 /* অ্যাপ থেকে ১ মিনিটের বেশি বাইরে থাকলে আবার PIN চাইবে */
 let left=0;
+/* ছবি তুলতে ক্যামেরায় গেলে ৫ মিনিট পর্যন্ত PIN চাইবে না */
+document.addEventListener('click',e=>{if(e.target.matches('input[type=file]'))picking=Date.now();});
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden)left=Date.now();
-  else if(uid&&unlocked&&localStorage.getItem(pinKey())&&Date.now()-left>60000){unlocked=false;$('#sheet').hidden=true;pinScreen();}
+  else if(uid&&unlocked&&localStorage.getItem(pinKey())&&Date.now()-left>60000&&Date.now()-picking>300000){unlocked=false;$('#viewer')?.remove();$('#sheet').hidden=true;stopPhotos();pinScreen();}
+  if(!document.hidden)setTimeout(()=>picking=0,1000);
 });
 
 /* ---------- হিসাব ---------- */
@@ -210,6 +216,50 @@ function dealer(id,fresh){
   });
 }
 
+/* ---------- কাগজের ছবি ---------- */
+/* ছবি আলাদা জায়গায় থাকে, রোগীর পাতা খুললে তখনই আনা হয় */
+let photos=[],photoFor='',photoOff=null,picking=0;
+function watchPhotos(pid){
+  if(photoFor===pid&&photoOff)return drawPhotos();
+  stopPhotos();photoFor=pid;
+  photoOff=onSnapshot(query(col('photos'),where('patientId','==',pid)),s=>{
+    photos=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>b.at-a.at);drawPhotos();
+  },e=>alert('ছবি আনা যায়নি: '+e.message));
+}
+function stopPhotos(){if(photoOff)photoOff();photoOff=null;photoFor='';photos=[];}
+function drawPhotos(){
+  const box=$('#photos');if(!box||box.dataset.pid!==photoFor)return;
+  box.innerHTML=photos.map(x=>`<img src="${esc(x.img)}" alt="কাগজের ছবি" data-a="viewPhoto" data-id="${x.id}">`).join('')||'<small>কোনো ছবি নেই</small>';
+}
+async function shrink(file){
+  const bmp=await createImageBitmap(file);
+  let size=1600,q=.8,out;
+  do{
+    const k=Math.min(1,size/Math.max(bmp.width,bmp.height)),c=document.createElement('canvas');
+    c.width=Math.round(bmp.width*k);c.height=Math.round(bmp.height*k);
+    c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);
+    out=c.toDataURL('image/jpeg',q);size*=.85;q=Math.max(.5,q-.08);
+  }while(out.length>600000);
+  return out;
+}
+async function addPhotos(pid,files){
+  for(const file of files){
+    try{
+      const img=await shrink(file),b=writeBatch(db);
+      b.set(ref('photos'),{patientId:pid,date:today(),at:Date.now(),img});save(b);
+    }catch(e){alert('ছবি নেওয়া যায়নি, আবার চেষ্টা করুন');}
+  }
+}
+const photoInput=id=>`<label class="pick">📷 ক্যামেরায় তুলুন<input type="file" accept="image/*" capture="environment" id="${id}cam" hidden></label><label class="pick">🖼 গ্যালারি থেকে নিন<input type="file" accept="image/*" multiple id="${id}gal" hidden></label>`;
+function viewPhoto(id){
+  const x=photos.find(y=>y.id===id);if(!x)return;
+  const d=document.createElement('div');d.id='viewer';
+  d.innerHTML=`<div class="row"><button class="sm alt" id="vclose">✕ বন্ধ</button><small>${esc(x.date)}</small><button class="sm del" id="vdel">মুছুন</button></div><img src="${esc(x.img)}" alt="কাগজের ছবি">`;
+  document.body.append(d);
+  d.querySelector('#vclose').onclick=()=>d.remove();
+  d.querySelector('#vdel').onclick=()=>{if(confirm('ছবিটা মুছবেন?')){const b=writeBatch(db);b.delete(ref('photos',id));save(b);d.remove();}};
+}
+
 /* ---------- স্ক্রিন ---------- */
 const tabs={home:'আজ',med:'ওষুধ',pat:'রোগী',fol:'ফলোআপ',dlr:'ডিলার',rep:'রিপোর্ট'};
 function render(){
@@ -284,7 +334,7 @@ function list(){
   const k=q.toLowerCase(), has=(...a)=>a.join(' ').toLowerCase().includes(k);
   $('#list').innerHTML=(tab==='med'
     ?data.medicines.filter(x=>has(x.name,x.power,x.use)).sort((a,b)=>a.name.localeCompare(b.name)).map((x,i)=>{const gone=moved('out','',x.id);return`<div class="card"><div class="row"><b>${i+1}. ${esc(x.name)} ${esc(x.power)}</b><span class="big ${num(x.stock)<=num(x.low)?'red':''}">${num(x.stock)}</span></div><div>মোট ${num(x.stock)+gone} · গেছে ${gone} · আছে ${num(x.stock)}</div>${x.exp?`<div class="${daysLeft(x.exp)<=num(look().days)?'red':''}">${expText(x.exp)}</div>`:''}<small>${esc(x.use)}</small><br><small>কেনা ৳${num(x.buy)} · বিক্রি ৳${num(x.sell)}</small><div class="row"><button class="alt" data-a="stock" data-id="${x.id}" data-t="in">+ এলো</button><button class="alt" data-a="stock" data-id="${x.id}" data-t="out">− গেল</button><button class="alt" data-a="medForm" data-id="${x.id}">বদলান</button></div></div>`;})
-    :data.patients.filter(p=>has(p.name,p.phone,p.address)).sort((a,b)=>a.name.localeCompare(b.name)).map(p=>`<div class="card row" data-a="patient" data-id="${p.id}"><div><b>${esc(p.name)}</b><br><small>${esc(p.phone)} ${esc(p.address)}</small></div>${dueOf(p.id)>0?`<b class="red">বাকি ৳${dueOf(p.id)}</b>`:''}</div>`)
+    :data.patients.filter(p=>has(p.name,p.father,p.phone,p.address,p.diseases)).sort((a,b)=>a.name.localeCompare(b.name)).map(p=>`<div class="card row" data-a="patient" data-id="${p.id}"><div><b>${esc(p.name)}</b><br><small>${p.father?'বাবা: '+esc(p.father)+' · ':''}${esc(p.phone)} ${esc(p.address)}</small>${p.diseases?`<br><small>রোগ: ${esc(p.diseases)}</small>`:''}</div>${dueOf(p.id)>0?`<b class="red">বাকি ৳${dueOf(p.id)}</b>`:''}</div>`)
   ).join('')||'<div class="card">কিছু পাওয়া যায়নি</div>';
 }
 
@@ -295,7 +345,7 @@ function sheet(title,html,onSubmit){
   const f=s.querySelector('form');
   if(f)f.onsubmit=e=>{e.preventDefault();onSubmit(f);};
 }
-const close_=()=>{$('#sheet').hidden=true;};
+const close_=()=>{$('#sheet').hidden=true;stopPhotos();};
 const field=(label,name,val='',type='text',extra='')=>`<label>${label}<input name="${name}" type="${type}" value="${esc(val)}" ${extra}></label>`;
 
 function medForm(id){
@@ -332,19 +382,26 @@ function stockForm(id,type){
 }
 function patForm(id){
   const p=id?find('patients',id):{};
-  sheet(id?'রোগীর তথ্য বদলান':'নতুন রোগী',`<form>${field('নাম','name',p.name,'text','required')}${field('ফোন','phone',p.phone,'tel')}${field('বয়স','age',p.age,'number')}${field('ঠিকানা','address',p.address)}<button>সেভ</button></form>`,f=>{
-    const d={name:f.name.value.trim(),phone:f.phone.value.trim(),age:f.age.value,address:f.address.value.trim()};
-    const b=writeBatch(db),r=ref('patients',id);b.set(r,d);save(b);patient(r.id,d);
+  sheet(id?'রোগীর তথ্য বদলান':'নতুন রোগী',`<form>${field('নাম','name',p.name,'text','required')}${field('বাবার নাম','father',p.father)}${field('ফোন','phone',p.phone,'tel')}${field('বয়স','age',p.age,'number')}${field('ঠিকানা','address',p.address)}<label>কী কী রোগ<textarea name="diseases" rows="3">${esc(p.diseases)}</textarea></label>
+  <b>কাগজের ছবি</b>${photoInput('f')}<div id="chosen"></div><button>সেভ</button></form>`,f=>{
+    const d={name:f.name.value.trim(),father:f.father.value.trim(),phone:f.phone.value.trim(),age:f.age.value,address:f.address.value.trim(),diseases:f.diseases.value.trim()};
+    const b=writeBatch(db),r=ref('patients',id);b.set(r,d);save(b);
+    addPhotos(r.id,files);patient(r.id,d);
   });
+  const files=[];
+  ['fcam','fgal'].forEach(k=>$('#'+k).onchange=e=>{files.push(...e.target.files);e.target.value='';$('#chosen').textContent=files.length+'টি ছবি নেওয়া হয়েছে, সেভ চাপুন';});
 }
 function patient(id,fresh){
   const p=find('patients',id)||{id,...fresh};
   const vs=data.visits.filter(v=>v.patientId===id).sort((a,b)=>b.date.localeCompare(a.date));
   const due=dueOf(id);
-  sheet(esc(p.name),`<div class="card">বয়স: ${esc(p.age)}<br>ফোন: <a href="tel:${esc(p.phone)}">${esc(p.phone)}</a><br>ঠিকানা: ${esc(p.address)}<br><b class="red">বাকি: ৳${due}</b></div>
+  sheet(esc(p.name),`<div class="card">বাবার নাম: ${esc(p.father)}<br>বয়স: ${esc(p.age)}<br>ফোন: <a href="tel:${esc(p.phone)}">${esc(p.phone)}</a><br>ঠিকানা: ${esc(p.address)}<br>রোগ: <span style="white-space:pre-wrap">${esc(p.diseases)}</span><br><b class="red">বাকি: ৳${due}</b></div>
   <button data-a="visit" data-id="${id}">+ নতুন ভিজিট</button>${due>0?`<button class="alt" data-a="pay" data-id="${id}">বাকি জমা নিন</button>`:''}<button class="alt" data-a="patForm" data-id="${id}">তথ্য বদলান</button>
+  <h3>কাগজের ছবি</h3>${photoInput('p')}<div id="photos" data-pid="${id}"><small>ছবি আনা হচ্ছে...</small></div>
   <h3>আগের ইতিহাস</h3>${vs.map(v=>`<div class="card"><div class="row"><b>${esc(v.date)}</b><button class="sm del" data-a="delVisit" data-id="${v.id}">মুছুন</button></div>${v.type==='payment'?`বাকি জমা ৳${num(v.paid)}`:`<b>${esc(v.disease)}</b><br>${(v.meds||[]).map(m=>`${esc(m.name)} × ${m.qty}`).join(', ')}<br><small>${esc(v.note)}</small><br>বিল ৳${num(v.bill)}, জমা ৳${num(v.paid)}${v.followUp?`<br>ফলোআপ: ${esc(v.followUp)}`:''}`}</div>`).join('')||'<div class="card">কোনো ভিজিট নেই</div>'}
   ${vs.length?'':`<button class="del" data-a="delPat" data-id="${id}">রোগী মুছুন</button>`}`);
+  ['pcam','pgal'].forEach(k=>$('#'+k).onchange=e=>{const list=[...e.target.files];e.target.value='';addPhotos(id,list);});
+  watchPhotos(id);
 }
 function visitForm(pid){
   const p=find('patients',pid);if(!p)return;
@@ -413,7 +470,8 @@ document.addEventListener('click',e=>{
     delMed:()=>remove('medicines'),expiry:expirySheet,allow,
     color:()=>{setLook({color:id});applyLook();settings();},dark:()=>{setLook({dark:!look().dark});applyLook();settings();},
     dealerForm:()=>dealerForm(id),dealer:()=>dealer(id),delDealer:()=>remove('dealers'),
-    delEntry:()=>{const l=find('dealerlog',id);if(confirm('সত্যিই মুছবেন?')){const b=writeBatch(db);b.delete(ref('dealerlog',id));save(b);dealer(l.dealerId);}},delPat:()=>remove('patients'),
+    delEntry:()=>{const l=find('dealerlog',id);if(confirm('সত্যিই মুছবেন?')){const b=writeBatch(db);b.delete(ref('dealerlog',id));save(b);dealer(l.dealerId);}},delPat:()=>{if(confirm('সত্যিই মুছবেন?')){const b=writeBatch(db);b.delete(ref('patients',id));photos.filter(x=>x.patientId===id).forEach(x=>b.delete(ref('photos',x.id)));save(b);close_();}},
+    viewPhoto:()=>viewPhoto(id),
     done:()=>{const b=writeBatch(db);b.update(ref('visits',id),{followDone:true});save(b);}
   })[a]?.();
 });
