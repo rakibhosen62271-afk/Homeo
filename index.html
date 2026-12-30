@@ -9,6 +9,11 @@
 <title>সেবা হোমিও হল</title>
 <style>
 :root{--c:#0f766e;--bg:#f2f6f5;--card:#fff;--tx:#17302d;--mut:#667;--soft:#e3efed;--line:#bccbc8;--warn:#fdecea}
+body.t-navy{--bg:#f5f2e9;--soft:#f3e7c4;--line:#d9c68c;--card:#fffdf7;--tx:#14213d}
+body.t-brown{--bg:#f8f4ea;--soft:#eee0cc;--line:#d3bc9d;--card:#fffdf8;--tx:#3b2415}
+body.t-navy header,body.t-navy button:not(.alt,.del,nav button,.sw button){color:#f4c95d}
+body.t-navy header{border-bottom:3px solid #d4a017}body.t-navy .card{border-left:4px solid #d4a017}
+body.t-brown header{border-bottom:3px solid #d3a679}body.t-brown .card{border:1px solid #e6d5bd}
 body.dark{--bg:#101716;--card:#1b2624;--tx:#e8f1ef;--mut:#9fb3af;--soft:#26413d;--line:#3a504c;--warn:#40211e;color-scheme:dark}
 body.dark .big,body.dark button.alt,body.dark nav button.on{color:#fff}
 body.dark .big.red{color:#ff7b6b}
@@ -17,9 +22,10 @@ a{color:inherit}
 body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--tx);font-size:16px}
 header{background:var(--c);color:#fff;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0}
 header button{background:none;border:1px solid #fff8;color:#fff;padding:6px 12px;margin:0;width:auto}
-main{padding:12px 12px 90px}
-nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid #ddd}
-nav button{flex:1;min-width:0;background:none;color:var(--mut);margin:0;border-radius:0;padding:14px 0;font-size:13px}
+main{padding:12px 12px 170px}
+nav{position:fixed;bottom:0;left:0;right:0;display:grid;grid-template-columns:repeat(4,1fr);background:var(--card);border-top:1px solid #ddd}
+nav button{flex:1;min-width:0;background:none;color:var(--mut);margin:0;border-radius:0;padding:8px 0;font-size:13px}
+nav button span{display:block;font-size:24px;line-height:1.3}
 nav button.on{color:var(--c);font-weight:700;border-top:3px solid var(--c)}
 .card{background:var(--card);border-radius:12px;padding:12px;margin-bottom:10px;box-shadow:0 1px 3px #0001}
 .row{display:flex;gap:8px;align-items:center;justify-content:space-between}
@@ -74,7 +80,7 @@ const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
 const num=v=>Number(v)||0;
-const data={medicines:[],patients:[],visits:[],stocklog:[],dealers:[],dealerlog:[],settings:[]};
+const data={medicines:[],patients:[],visits:[],stocklog:[],dealers:[],dealerlog:[],settings:[],expenses:[],notes:[]};
 let uid,tab='home',unsub=[],unlocked=false,q='',mday='',folTab='today',from=today().slice(0,8)+'01',to=today();
 
 const col=n=>collection(db,'clinic','main',n);
@@ -155,13 +161,21 @@ function folGroups(){
 /* ---------- চেহারা ও নাম ---------- */
 const COLORS=['#0f766e','#1d4ed8','#7c3aed','#be185d','#b91c1c','#374151'];
 const saved=()=>{try{return JSON.parse(localStorage.getItem('look'))||{}}catch{return{}}};
-const look=()=>({name:'সেবা হোমিও হল',color:COLORS[0],dark:false,days:90,...saved(),...(data.settings.find(x=>x.id==='app')||{})});
+const look=()=>({name:'সেবা হোমিও হল',color:COLORS[0],dark:false,days:90,theme:'color',multi:false,size:'md',...saved(),...(data.settings.find(x=>x.id==='app')||{})});
 function applyLook(){
   const l=look();
-  document.documentElement.style.setProperty('--c',COLORS.includes(l.color)?l.color:COLORS[0]);
   document.body.classList.toggle('dark',!!l.dark);
+  document.body.classList.toggle('t-navy',l.theme==='navy');
+  document.body.classList.toggle('t-brown',l.theme==='brown');
+  document.body.style.zoom={sm:.9,md:1,lg:1.15}[l.size]||1;
+  paint(l);
   $('#title').textContent=l.name;document.title=l.name;
   localStorage.setItem('look',JSON.stringify(l));
+}
+const SECTION={home:'#0f766e',med:'#15803d',pat:'#1d4ed8',fol:'#7c3aed',dlr:'#c2410c',exp:'#b91c1c',note:'#7c4a1e',rep:'#374151'};
+function paint(l=look()){
+  const c=l.multi?SECTION[tab]:l.theme==='navy'?'#14213d':l.theme==='brown'?'#6b3e1f':COLORS.includes(l.color)?l.color:COLORS[0];
+  document.body.style.setProperty('--c',c);
 }
 function setLook(change){
   const l={...look(),...change};delete l.id;
@@ -260,10 +274,55 @@ function viewPhoto(id){
   d.querySelector('#vdel').onclick=()=>{if(confirm('ছবিটা মুছবেন?')){const b=writeBatch(db);b.delete(ref('photos',id));save(b);d.remove();}};
 }
 
+/* ---------- দোকানের খরচ ---------- */
+const spent=(a,b=today())=>data.expenses.filter(x=>x.date>=a&&x.date<=b).reduce((n,x)=>n+num(x.amount),0);
+function expenseForm(){
+  const names=[...new Set(['দোকান ভাড়া','বিদ্যুৎ বিল','কর্মচারীর বেতন','যাতায়াত','চা-নাস্তা',...data.expenses.map(x=>x.name)])];
+  sheet('নতুন খরচ',`<form>${field('কিসের খরচ','name','','text','required list="ex"')}<datalist id="ex">${names.map(n=>`<option value="${esc(n)}">`).join('')}</datalist>${field('কত টাকা','amount','','number','min="1" step="any" required')}${field('তারিখ','date',today(),'date','required')}<button>সেভ</button></form>`,f=>{
+    const b=writeBatch(db);b.set(ref('expenses'),{name:f.name.value.trim(),amount:num(f.amount.value),date:f.date.value});save(b);close_();
+  });
+}
+
+/* ---------- রোগের নোটবই ---------- */
+function noteForm(id){
+  const n=id?find('notes',id):{};
+  const area=(label,name,val)=>`<label>${label}<textarea name="${name}" rows="3">${esc(val)}</textarea></label>`;
+  sheet(id?'নোট বদলান':'নতুন নোট',`<form>${field('রোগের নাম','title',n.title,'text','required')}${area('লক্ষণ','symptoms',n.symptoms)}${area('কোন ওষুধ দিই','meds',n.meds)}${area('অন্য কথা','text',n.text)}<button>সেভ</button></form>${id?`<button class="del" data-a="delNote" data-id="${id}">নোট মুছুন</button>`:''}`,f=>{
+    const b=writeBatch(db);b.set(ref('notes',id),{title:f.title.value.trim(),symptoms:f.symptoms.value.trim(),meds:f.meds.value.trim(),text:f.text.value.trim()});save(b);close_();
+  });
+}
+function noteList(){
+  const k=q.toLowerCase();
+  const part=(label,v)=>v?`<br><small>${label}:</small> <span style="white-space:pre-wrap">${esc(v)}</span>`:'';
+  $('#list').innerHTML=data.notes.filter(n=>[n.title,n.symptoms,n.meds,n.text].join(' ').toLowerCase().includes(k)).sort((a,b)=>a.title.localeCompare(b.title)).map(n=>`<div class="card" data-a="noteForm" data-id="${n.id}"><b>${esc(n.title)}</b>${part('লক্ষণ',n.symptoms)}${part('ওষুধ',n.meds)}${part('নোট',n.text)}</div>`).join('')||'<div class="card">কিছু পাওয়া যায়নি</div>';
+}
+
+/* ---------- অর্ডার তালিকা ---------- */
+function orderSheet(){
+  const low=data.medicines.filter(x=>num(x.stock)<=num(x.low)).sort((a,b)=>a.name.localeCompare(b.name));
+  sheet('অর্ডার তালিকা',`<small>কম থাকা ওষুধগুলো নিচে এসেছে। পরিমাণ বদলাতে পারেন, ০ দিলে বাদ যাবে।</small>
+  ${low.map(x=>`<div class="card row oline" data-name="${esc((x.name+' '+(x.power||'')).trim())}"><div><b>${esc(x.name)} ${esc(x.power)}</b><br><small>আছে ${num(x.stock)} টি</small></div><input type="number" min="0" value="${Math.max(1,num(x.low)*5-num(x.stock))}" style="width:90px"></div>`).join('')||'<div class="card">কোনো ওষুধ কম নেই</div>'}
+  <label>আরও কিছু লাগলে লিখুন<textarea id="extra" rows="3"></textarea></label>
+  <label>কোন ডিলার<select id="odealer"><option value="">বাছাই ছাড়া</option>${data.dealers.map(d=>`<option value="${esc(d.phone)}">${esc(d.name)}</option>`).join('')}</select></label>
+  <button id="wa">WhatsApp-এ পাঠান</button><button class="alt" id="share">অন্যভাবে পাঠান / কপি</button>`);
+  const text=()=>{
+    const lines=[...document.querySelectorAll('.oline')].filter(e=>num(e.querySelector('input').value)>0).map((e,i)=>`${i+1}. ${e.dataset.name} - ${num(e.querySelector('input').value)} টি`);
+    const more=$('#extra').value.trim();if(more)lines.push(more);
+    return lines.length?`${look().name}\nঅর্ডার (${today()})\n${lines.join('\n')}`:'';
+  };
+  $('#wa').onclick=()=>{const t=text();if(!t)return alert('তালিকা খালি');
+    let n=phoneOf($('#odealer').value);if(n)n='88'+n;
+    window.open(`https://wa.me/${n}?text=${encodeURIComponent(t)}`,'_blank');};
+  $('#share').onclick=async()=>{const t=text();if(!t)return alert('তালিকা খালি');
+    try{if(navigator.share)await navigator.share({text:t});else{await navigator.clipboard.writeText(t);alert('কপি হয়েছে');}}catch(e){}};
+}
+
 /* ---------- স্ক্রিন ---------- */
-const tabs={home:'আজ',med:'ওষুধ',pat:'রোগী',fol:'ফলোআপ',dlr:'ডিলার',rep:'রিপোর্ট'};
+const tabs={home:'আজ',med:'ওষুধ',pat:'রোগী',fol:'ফলোআপ',dlr:'ডিলার',exp:'খরচ',note:'নোট',rep:'রিপোর্ট'};
+const ICONS={home:'🏠',med:'💊',pat:'🧑',fol:'📅',dlr:'🚚',exp:'💸',note:'📓',rep:'📊'};
 function render(){
-  $('#nav').innerHTML=Object.entries(tabs).map(([k,v])=>`<button data-a="tab" data-id="${k}" class="${k===tab?'on':''}">${v}</button>`).join('');
+  $('#nav').innerHTML=Object.entries(tabs).map(([k,v])=>`<button data-a="tab" data-id="${k}" class="${k===tab?'on':''}"><span>${ICONS[k]}</span>${v}</button>`).join('');
+  paint();
   const m=$('#main'), active=document.activeElement?.id;
   const exp=expiring();$('#banner').hidden=!exp.length;
   if(exp.length)$('#banner').textContent=`⚠ ${exp.length}টি ওষুধ: ${exp[0].name} ${exp[0].power||''} - ${expText(exp[0].exp)}। দেখতে চাপ দিন`;
@@ -289,7 +348,7 @@ function render(){
     m.innerHTML=`<div class="grid"><div class="card">ওষুধের ধরন<div class="big">${data.medicines.length}</div></div><div class="card">মোট স্টক<div class="big">${total} টি</div></div></div>
     <div class="card">স্টকের মোট দাম (কেনা)<div class="big">৳${worth}</div></div>
     <div class="card"><b>স্টকের হিসাব (টি)</b>${span('এ মাস',moved('in',P.month),moved('out',P.month))}${span('এ বছর',moved('in',P.year),moved('out',P.year))}${span('এ পর্যন্ত',total+allOut,allOut)}<div class="row"><span>এখন আছে</span><b>${total} টি</b></div></div>
-    <button class="alt" data-a="expiry">মেয়াদের হিসাব দেখুন</button>
+    <button class="alt" data-a="expiry">মেয়াদের হিসাব দেখুন</button><button class="alt" data-a="order">📝 অর্ডার তালিকা বানান</button>
     <div class="card">কোন তারিখের আসা-যাওয়া<input type="date" id="mday" value="${day}"></div>
     ${part('in','এলো')}${part('out','গেল')}
     ${low.length?`<div class="card"><b class="red">স্টক কম: ${low.length} টি</b>${low.map(x=>`<div class="row"><small>${esc(x.name)} ${esc(x.power)}</small><small>${num(x.stock)} টি</small></div>`).join('')}</div>`:''}
@@ -318,12 +377,25 @@ function render(){
     const P=periods(), o=dealerSum(), owe=data.dealers.reduce((a,d)=>{const x=dealerSum(d.id);return a+Math.max(0,x.goods-x.paid);},0);
     const box=(label,v,cls='')=>`<div class="card">${label}<div class="big ${cls}">৳${v}</div></div>`;
     m.innerHTML=`<div class="grid">${box('এ মাসে মাল',dealerSum('',P.month).goods)}${box('এ বছরে মাল',dealerSum('',P.year).goods)}${box('এ পর্যন্ত মাল',o.goods)}${box('এ পর্যন্ত দিয়েছি',o.paid)}</div>${box('ডিলার মোট পাবে',owe,'red')}
-    <button data-a="dealerForm">+ নতুন ডিলার</button>${data.dealers.map(d=>{const x=dealerSum(d.id);return`<div class="card" data-a="dealer" data-id="${d.id}"><b>${esc(d.name)}</b><br><small>মাল ৳${x.goods} · দিয়েছি ৳${x.paid}</small><br>${balance(x)}</div>`;}).join('')||'<div class="card">কোনো ডিলার নেই</div>'}`;
+    <button class="alt" data-a="order">📝 অর্ডার তালিকা বানান</button><button data-a="dealerForm">+ নতুন ডিলার</button>${data.dealers.map(d=>{const x=dealerSum(d.id);return`<div class="card" data-a="dealer" data-id="${d.id}"><b>${esc(d.name)}</b><br><small>মাল ৳${x.goods} · দিয়েছি ৳${x.paid}</small><br>${balance(x)}</div>`;}).join('')||'<div class="card">কোনো ডিলার নেই</div>'}`;
+  }
+  if(tab==='exp'){
+    const P=periods(), box=(l,v)=>`<div class="card">${l}<div class="big">৳${v}</div></div>`;
+    const list=data.expenses.filter(x=>x.date>=P.month).sort((a,b)=>b.date.localeCompare(a.date));
+    m.innerHTML=`<div class="grid">${box('আজ',spent(P.day))}${box('এ মাসে',spent(P.month))}${box('এ বছরে',spent(P.year))}${box('এ পর্যন্ত',spent('','9999'))}</div>
+    <button data-a="expenseForm">+ নতুন খরচ</button><h3>এ মাসের খরচ</h3>${list.map(x=>`<div class="card row"><div><b>${esc(x.name)}</b><br><small>${esc(x.date)}</small></div><b>৳${num(x.amount)}</b><button class="sm del" data-a="delExpense" data-id="${x.id}">মুছুন</button></div>`).join('')||'<div class="card">কোনো খরচ নেই</div>'}`;
+  }
+  if(tab==='note'){
+    m.innerHTML=`<button data-a="noteForm">+ নতুন নোট</button><input id="q" placeholder="রোগ, লক্ষণ বা ওষুধ দিয়ে খুঁজুন..." value="${esc(q)}"><div id="list"></div>`;
+    $('#q').oninput=e=>{q=e.target.value;noteList();};
+    noteList();
+    if(active==='q'){const i=$('#q');i.focus();i.setSelectionRange(q.length,q.length);}
   }
   if(tab==='rep'){
     const s=summary(from,to), due=data.patients.reduce((a,p)=>a+Math.max(0,dueOf(p.id)),0);
     m.innerHTML=`<div class="card">শুরু<input type="date" id="from" value="${from}">শেষ<input type="date" id="to" value="${to}"></div>
     <div class="grid"><div class="card">মোট ভিজিট<div class="big">${s.count}</div></div><div class="card">মোট আদায়<div class="big">৳${s.cash}</div></div></div>
+    <div class="grid"><div class="card">দোকানের খরচ<div class="big">৳${spent(from,to)}</div></div><div class="card">আদায় − খরচ<div class="big">৳${s.cash-spent(from,to)}</div></div></div>
     <div class="card">সব মিলিয়ে বাকি<div class="big red">৳${due}</div></div>
     <h3>রোগ অনুযায়ী</h3><div class="card">${table(s.dis,'জন')}</div>`;
     $('#from').onchange=e=>{from=e.target.value;render();};
@@ -440,6 +512,8 @@ function settings(){
   const l=look(), has=!!localStorage.getItem(pinKey());
   sheet('সেটিংস',`<div class="card"><small>${esc(auth.currentUser.email.split('@')[0])}</small></div>
   <div class="card"><b>অ্যাপ PIN</b><form id="pin">${has?field('পুরোনো PIN','old','','password','inputmode="numeric" required'):''}${field('নতুন PIN (কমপক্ষে ৪ সংখ্যা)','pin','','password','inputmode="numeric" minlength="4" required')}<button>${has?'PIN বদলান':'PIN সেট করুন'}</button></form></div>
+  <div class="card"><b>ডিজাইন</b>${[['navy','গাঢ় নীল + সোনালি'],['brown','শিশি বাদামি + অফ-হোয়াইট'],['color','সাধারণ (নিচের রঙ)']].map(([k,v])=>`<button class="${l.theme===k&&!l.multi?'':'alt'}" data-a="theme" data-id="${k}">${v}</button>`).join('')}<button class="${l.multi?'':'alt'}" data-a="multi">প্রতি অধ্যায়ে আলাদা রঙ: ${l.multi?'চালু':'বন্ধ'}</button></div>
+  <div class="card"><b>লেখার আকার</b><div class="row">${[['sm','ছোট'],['md','মাঝারি'],['lg','বড়']].map(([k,v])=>`<button class="${l.size===k?'':'alt'}" data-a="size" data-id="${k}">${v}</button>`).join('')}</div></div>
   <div class="card"><b>রঙ</b><div class="sw">${COLORS.map(c=>`<button style="background:${c}" data-a="color" data-id="${c}" class="${c===l.color?'on':''}" aria-label="রঙ"></button>`).join('')}</div><button class="alt" data-a="dark">${l.dark?'☀ লাইট করুন':'🌙 ডার্ক করুন'}</button></div>
   <div class="card"><form id="nm">${field('ক্লিনিকের নাম','name',l.name,'text','required maxlength="40"')}${field('মেয়াদের কত দিন আগে সতর্ক করবে','days',l.days,'number','min="1" required')}<button>সেভ</button></form></div>
   <button class="alt" data-a="allow">নোটিফিকেশন চালু করুন</button><button class="alt" data-a="backup">ব্যাকআপ ফাইল নামান</button><button class="del" data-a="logout">লগআউট</button>`);
@@ -468,7 +542,11 @@ document.addEventListener('click',e=>{
     medForm:()=>medForm(id),stock:()=>stockForm(id,t),patForm:()=>patForm(id),patient:()=>patient(id),
     visit:()=>visitForm(id),pay:()=>payForm(id),delVisit:()=>delVisit(id),
     delMed:()=>remove('medicines'),expiry:expirySheet,allow,
-    color:()=>{setLook({color:id});applyLook();settings();},dark:()=>{setLook({dark:!look().dark});applyLook();settings();},
+    color:()=>{setLook({color:id,theme:'color',multi:false});applyLook();settings();},
+    theme:()=>{setLook({theme:id,multi:false});applyLook();settings();},multi:()=>{setLook({multi:!look().multi});applyLook();settings();},
+    size:()=>{setLook({size:id});applyLook();settings();},
+    order:orderSheet,expenseForm,noteForm:()=>noteForm(id),delNote:()=>remove('notes'),
+    delExpense:()=>{if(confirm('সত্যিই মুছবেন?')){const b=writeBatch(db);b.delete(ref('expenses',id));save(b);}},dark:()=>{setLook({dark:!look().dark});applyLook();settings();},
     dealerForm:()=>dealerForm(id),dealer:()=>dealer(id),delDealer:()=>remove('dealers'),
     delEntry:()=>{const l=find('dealerlog',id);if(confirm('সত্যিই মুছবেন?')){const b=writeBatch(db);b.delete(ref('dealerlog',id));save(b);dealer(l.dealerId);}},delPat:()=>{if(confirm('সত্যিই মুছবেন?')){const b=writeBatch(db);b.delete(ref('patients',id));photos.filter(x=>x.patientId===id).forEach(x=>b.delete(ref('photos',x.id)));save(b);close_();}},
     viewPhoto:()=>viewPhoto(id),
