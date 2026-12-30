@@ -411,7 +411,9 @@ function list(){
 }
 
 /* ---------- ফর্ম ---------- */
+let sheetBack=null; /* ব্যাক চাপলে যে পাতায় ফিরবে */
 function sheet(title,html,onSubmit){
+  sheetBack=null;
   const s=$('#sheet');s.hidden=false;s.scrollTop=0;
   s.innerHTML=`<div class="row"><h3>${title}</h3><button class="sm alt" data-a="close">✕ বন্ধ</button></div>${html}`;
   const f=s.querySelector('form');
@@ -539,20 +541,46 @@ document.addEventListener('click',e=>{
   const remove=(n)=>{if(confirm('সত্যিই মুছবেন?')){const b=writeBatch(db);b.delete(ref(n,id));save(b);close_();}};
   ({tab:()=>{tab=id;q='';render();scrollTo(0,0);},folTab:()=>{folTab=id;render();},close:close_,settings,backup,
     logout:()=>{if(confirm('লগআউট করবেন?'))signOut(auth);},
-    medForm:()=>medForm(id),stock:()=>stockForm(id,t),patForm:()=>patForm(id),patient:()=>patient(id),
-    visit:()=>visitForm(id),pay:()=>payForm(id),delVisit:()=>delVisit(id),
+    medForm:()=>medForm(id),stock:()=>stockForm(id,t),patForm:()=>{patForm(id);if(id)sheetBack=()=>patient(id);},patient:()=>patient(id),
+    visit:()=>{visitForm(id);sheetBack=()=>patient(id);},pay:()=>{payForm(id);sheetBack=()=>patient(id);},delVisit:()=>delVisit(id),
     delMed:()=>remove('medicines'),expiry:expirySheet,allow,
     color:()=>{setLook({color:id,theme:'color',multi:false});applyLook();settings();},
     theme:()=>{setLook({theme:id,multi:false});applyLook();settings();},multi:()=>{setLook({multi:!look().multi});applyLook();settings();},
     size:()=>{setLook({size:id});applyLook();settings();},
     order:orderSheet,expenseForm,noteForm:()=>noteForm(id),delNote:()=>remove('notes'),
     delExpense:()=>{if(confirm('সত্যিই মুছবেন?')){const b=writeBatch(db);b.delete(ref('expenses',id));save(b);}},dark:()=>{setLook({dark:!look().dark});applyLook();settings();},
-    dealerForm:()=>dealerForm(id),dealer:()=>dealer(id),delDealer:()=>remove('dealers'),
+    dealerForm:()=>{dealerForm(id);if(id)sheetBack=()=>dealer(id);},dealer:()=>dealer(id),delDealer:()=>remove('dealers'),
     delEntry:()=>{const l=find('dealerlog',id);if(confirm('সত্যিই মুছবেন?')){const b=writeBatch(db);b.delete(ref('dealerlog',id));save(b);dealer(l.dealerId);}},delPat:()=>{if(confirm('সত্যিই মুছবেন?')){const b=writeBatch(db);b.delete(ref('patients',id));photos.filter(x=>x.patientId===id).forEach(x=>b.delete(ref('photos',x.id)));save(b);close_();}},
     viewPhoto:()=>viewPhoto(id),
     done:()=>{const b=writeBatch(db);b.update(ref('visits',id),{followDone:true});save(b);}
   })[a]?.();
 });
+/* ---------- ফোনের ব্যাক বাটন ---------- */
+/* যত ধাপ ভেতরে, ব্রাউজারের ইতিহাসে ততটা ঘর রাখা হয়; ব্যাক চাপলে এক ধাপ করে বন্ধ হয় */
+let pushed=history.state?.d||0,skip=false;
+function depth(){
+  if($('#app').hidden)return 0;
+  const open=!$('#sheet').hidden;
+  return(tab!=='home'?1:0)+(open?1:0)+(open&&sheetBack?1:0)+($('#viewer')?1:0);
+}
+function sync(){
+  if(skip)return;
+  const d=depth();
+  while(pushed<d)history.pushState({d:++pushed},'');
+  if(pushed>d){skip=true;history.go(d-pushed);pushed=d;}
+}
+function goBack(){
+  if($('#viewer'))$('#viewer').remove();
+  else if(!$('#sheet').hidden){if(sheetBack)sheetBack();else close_();}
+  else if(tab!=='home'){tab='home';q='';render();scrollTo(0,0);}
+}
+addEventListener('popstate',e=>{
+  if(skip){skip=false;sync();return;}
+  pushed=e.state?.d||0;
+  for(let i=0;i<5&&depth()>pushed;i++)goBack();
+});
+['click','submit'].forEach(n=>document.addEventListener(n,()=>{setTimeout(sync,0);setTimeout(sync,500);}));
+
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 </script>
 </body>
