@@ -13,3 +13,8 @@ self.addEventListener('fetch',e=>{
     return r;
   }).catch(()=>caches.match(e.request,{ignoreSearch:true})));
 });
+// নোটিফিকেশনে চাপ দিলে অ্যাপ খুলবে
+self.addEventListener('notificationclick',e=>{
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({type:'window'}).then(l=>l.length?l[0].focus():self.clients.openWindow('./')));
+});

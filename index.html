@@ -8,36 +8,44 @@
 <link rel="icon" href="icon.png">
 <title>সেবা হোমিও হল</title>
 <style>
+:root{--c:#0f766e;--bg:#f2f6f5;--card:#fff;--tx:#17302d;--mut:#667;--soft:#e3efed;--line:#bccbc8;--warn:#fdecea}
+body.dark{--bg:#101716;--card:#1b2624;--tx:#e8f1ef;--mut:#9fb3af;--soft:#26413d;--line:#3a504c;--warn:#40211e;color-scheme:dark}
+body.dark .big,body.dark button.alt,body.dark nav button.on{color:#fff}
+body.dark .big.red{color:#ff7b6b}
+a{color:inherit}
 *{box-sizing:border-box}
-body{margin:0;font-family:system-ui,sans-serif;background:#f2f6f5;color:#17302d;font-size:16px}
-header{background:#0f766e;color:#fff;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0}
+body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--tx);font-size:16px}
+header{background:var(--c);color:#fff;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0}
 header button{background:none;border:1px solid #fff8;color:#fff;padding:6px 12px;margin:0;width:auto}
 main{padding:12px 12px 90px}
-nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#fff;border-top:1px solid #ddd}
-nav button{flex:1;background:none;color:#667;margin:0;border-radius:0;padding:14px 2px;font-size:14px}
-nav button.on{color:#0f766e;font-weight:700;border-top:3px solid #0f766e}
-.card{background:#fff;border-radius:12px;padding:12px;margin-bottom:10px;box-shadow:0 1px 3px #0001}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid #ddd}
+nav button{flex:1;min-width:0;background:none;color:var(--mut);margin:0;border-radius:0;padding:14px 0;font-size:13px}
+nav button.on{color:var(--c);font-weight:700;border-top:3px solid var(--c)}
+.card{background:var(--card);border-radius:12px;padding:12px;margin-bottom:10px;box-shadow:0 1px 3px #0001}
 .row{display:flex;gap:8px;align-items:center;justify-content:space-between}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px}
 .grid .card{margin:0}
-.big{font-size:24px;font-weight:700;color:#0f766e}
-small{color:#667}
+.big{font-size:24px;font-weight:700;color:var(--c)}
+small{color:var(--mut)}
 .red{color:#c0392b}
 h3{margin:16px 4px 8px}
-input,select,textarea{width:100%;padding:11px;margin:4px 0 8px;border:1px solid #bccbc8;border-radius:8px;font:inherit;background:#fff}
-button{width:100%;padding:11px;margin:4px 0;border:0;border-radius:8px;background:#0f766e;color:#fff;font:inherit}
-button.alt{background:#e3efed;color:#0f766e}
-button.del{background:#fdecea;color:#c0392b}
+input,select,textarea{color:var(--tx);width:100%;padding:11px;margin:4px 0 8px;border:1px solid var(--line);border-radius:8px;font:inherit;background:var(--card)}
+button{width:100%;padding:11px;margin:4px 0;border:0;border-radius:8px;background:var(--c);color:#fff;font:inherit}
+button.alt{background:var(--soft);color:var(--c)}
+button.del{background:var(--warn);color:#c0392b}
 button.sm{width:auto;padding:7px 12px}
-#sheet{position:fixed;inset:0;background:#f2f6f5;overflow:auto;padding:16px;z-index:5}
+#sheet{color:var(--tx);position:fixed;inset:0;background:var(--bg);overflow:auto;padding:16px;z-index:5}
 .center{max-width:380px;margin:60px auto;padding:16px;text-align:center}
 [hidden]{display:none!important}
+#banner{background:#b45309;color:#fff;padding:10px 16px;font-weight:700}
+.sw{display:flex;gap:10px;margin:8px 0}.sw button{height:44px;border:3px solid transparent}.sw button.on{border-color:var(--tx)}
 </style>
 </head>
 <body>
 <div id="gate" class="center">লোড হচ্ছে...</div>
 <div id="app" hidden>
-<header><b>সেবা হোমিও হল</b><button data-a="settings">সেটিংস</button></header>
+<header><b id="title">সেবা হোমিও হল</b><button data-a="settings">সেটিংস</button></header>
+<div id="banner" data-a="expiry" hidden></div>
 <main id="main"></main>
 <nav id="nav"></nav>
 </div>
@@ -63,8 +71,8 @@ const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
 const num=v=>Number(v)||0;
-const data={medicines:[],patients:[],visits:[],stocklog:[]};
-let uid,tab='home',unsub=[],unlocked=false,q='',from=today().slice(0,8)+'01',to=today();
+const data={medicines:[],patients:[],visits:[],stocklog:[],dealers:[],dealerlog:[],settings:[]};
+let uid,tab='home',unsub=[],unlocked=false,q='',mday='',folTab='today',from=today().slice(0,8)+'01',to=today();
 
 const col=n=>collection(db,'clinic','main',n);
 const ref=(n,id)=>id?doc(db,'clinic','main',n,id):doc(col(n));
@@ -84,19 +92,22 @@ onAuthStateChanged(auth,user=>{
   uid=user.uid;
   Object.keys(data).forEach(n=>unsub.push(onSnapshot(col(n),s=>{
     data[n]=s.docs.map(d=>({id:d.id,...d.data()}));
+    if(n==='settings')applyLook();
     if(unlocked)render();
+    if(n==='medicines'||n==='settings')notifyExpiry();
   },e=>alert('ডাটা আনা যায়নি: '+e.message))));
   if(!unlocked && localStorage.getItem(pinKey()))pinScreen();else open_();
 });
 
 function gate(html){$('#app').hidden=true;$('#gate').hidden=false;$('#gate').innerHTML=html;}
-function open_(){unlocked=true;$('#gate').hidden=true;$('#app').hidden=false;render();}
+function open_(){unlocked=true;$('#gate').hidden=true;$('#app').hidden=false;applyLook();render();notifyExpiry();}
 
 /* মোবাইল নম্বরকে ভেতরে ইমেইলের মতো করে ব্যবহার করা হয়, তাই SMS খরচ লাগে না */
 const DOMAIN='@homeo.local';
 const phoneOf=v=>v.replace(/[০-৯]/g,d=>'০১২৩৪৫৬৭৮৯'.indexOf(d)).replace(/\D/g,'').replace(/^88/,'');
 function loginScreen(){
-  gate(`<h2>সেবা হোমিও হল</h2><form id="f"><input name="m" type="tel" inputmode="numeric" placeholder="মোবাইল নম্বর (01XXXXXXXXX)" required><input name="p" type="password" placeholder="পাসওয়ার্ড" required><button>লগইন</button></form>`);
+  applyLook();
+  gate(`<h2>${esc(look().name)}</h2><form id="f"><input name="m" type="tel" inputmode="numeric" placeholder="মোবাইল নম্বর (01XXXXXXXXX)" required><input name="p" type="password" placeholder="পাসওয়ার্ড" required><button>লগইন</button></form>`);
   $('#f').onsubmit=async ev=>{ev.preventDefault();const f=ev.target;
     const m=phoneOf(f.m.value);
     if(!/^01\d{9}$/.test(m))return alert('১১ সংখ্যার মোবাইল নম্বর দিন');
@@ -129,35 +140,142 @@ function summary(a,b){
 }
 const table=(o,unit)=>Object.entries(o).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<div class="row"><span>${esc(k)}</span><b>${v} ${unit}</b></div>`).join('')||'<small>কিছু নেই</small>';
 
+const shift=n=>{const d=new Date(today()+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
+function folGroups(){
+  const t=today(),y=shift(-1),f=follows();
+  return{today:f.filter(v=>v.followUp===t),yesterday:f.filter(v=>v.followUp===y),older:f.filter(v=>v.followUp<y),next:f.filter(v=>v.followUp>t)};
+}
+
+/* ---------- চেহারা ও নাম ---------- */
+const COLORS=['#0f766e','#1d4ed8','#7c3aed','#be185d','#b91c1c','#374151'];
+const saved=()=>{try{return JSON.parse(localStorage.getItem('look'))||{}}catch{return{}}};
+const look=()=>({name:'সেবা হোমিও হল',color:COLORS[0],dark:false,days:90,...saved(),...(data.settings.find(x=>x.id==='app')||{})});
+function applyLook(){
+  const l=look();
+  document.documentElement.style.setProperty('--c',COLORS.includes(l.color)?l.color:COLORS[0]);
+  document.body.classList.toggle('dark',!!l.dark);
+  $('#title').textContent=l.name;document.title=l.name;
+  localStorage.setItem('look',JSON.stringify(l));
+}
+function setLook(change){
+  const l={...look(),...change};delete l.id;
+  const b=writeBatch(db);b.set(ref('settings','app'),l);save(b);
+  localStorage.setItem('look',JSON.stringify(l));
+}
+
+/* ---------- মেয়াদ ---------- */
+const daysLeft=d=>Math.round((new Date(d)-new Date(today()))/864e5);
+const expiring=()=>data.medicines.filter(x=>x.exp&&num(x.stock)>0&&daysLeft(x.exp)<=num(look().days)).sort((a,b)=>a.exp.localeCompare(b.exp));
+const expText=d=>{const n=daysLeft(d);return n<0?`মেয়াদ শেষ (${-n} দিন আগে)`:n===0?'আজ মেয়াদ শেষ':`মেয়াদ বাকি ${n} দিন`;};
+function expirySheet(){
+  sheet('মেয়াদের হিসাব',data.medicines.filter(x=>x.exp&&num(x.stock)>0).sort((a,b)=>a.exp.localeCompare(b.exp)).map(x=>`<div class="card"><div class="row"><b>${esc(x.name)} ${esc(x.power)}</b><span>${num(x.stock)} টি</span></div><span class="${daysLeft(x.exp)<=num(look().days)?'red':''}">${expText(x.exp)}</span><br><small>তারিখ: ${esc(x.exp)}</small></div>`).join('')||'<div class="card">কোনো ওষুধে মেয়াদের তারিখ দেওয়া হয়নি। ওষুধে "বদলান" চেপে তারিখ দিন।</div>');
+}
+async function notifyExpiry(){
+  const list=expiring();
+  if(!uid||!unlocked||!list.length||!('Notification' in window)||Notification.permission!=='granted'||localStorage.getItem('noted')===today())return;
+  localStorage.setItem('noted',today());
+  const reg=await navigator.serviceWorker.ready;
+  reg.showNotification(`${list.length}টি ওষুধের মেয়াদ দেখুন`,{body:list.slice(0,4).map(x=>`${x.name} ${x.power||''}: ${expText(x.exp)}`).join('\n'),icon:'icon.png',tag:'expiry'});
+}
+
+/* ---------- সময় ধরে হিসাব ---------- */
+function periods(){
+  const t=today(),week=shift(-((new Date(t+'T00:00:00Z').getUTCDay()+1)%7)); /* সপ্তাহ শুরু শনিবার */
+  return{day:t,week,month:t.slice(0,8)+'01',year:t.slice(0,5)+'01-01',all:''};
+}
+const patientsSince=a=>new Set(data.visits.filter(v=>v.type!=='payment'&&v.date>=a&&v.date<=today()).map(v=>v.patientId)).size;
+const moved=(type,a,medId)=>data.stocklog.filter(l=>l.type===type&&l.date>=a&&(!medId||l.medId===medId)).reduce((n,l)=>n+num(l.qty),0);
+
+/* ---------- ডিলার ---------- */
+const dealerSum=(id,a='')=>data.dealerlog.filter(l=>(!id||l.dealerId===id)&&l.date>=a).reduce((o,l)=>({goods:o.goods+num(l.goods),paid:o.paid+num(l.paid)}),{goods:0,paid:0});
+const balance=o=>{const d=o.goods-o.paid;return d>0?`<b class="red">ডিলার পাবে ৳${d}</b>`:d<0?`<b>অগ্রিম দেওয়া আছে ৳${-d}</b>`:'<b>হিসাব পরিশোধ</b>';};
+function dealerForm(id){
+  const d=id?find('dealers',id):{};
+  sheet(id?'ডিলারের তথ্য বদলান':'নতুন ডিলার',`<form>${field('ডিলার / কোম্পানির নাম','name',d.name,'text','required')}${field('ফোন','phone',d.phone,'tel')}<button>সেভ</button></form>`,f=>{
+    const x={name:f.name.value.trim(),phone:f.phone.value.trim()},b=writeBatch(db),r=ref('dealers',id);
+    b.set(r,x);save(b);dealer(r.id,x);
+  });
+}
+function dealer(id,fresh){
+  const d=find('dealers',id)||{id,...fresh},o=dealerSum(id);
+  const logs=data.dealerlog.filter(l=>l.dealerId===id).sort((a,b)=>b.date.localeCompare(a.date));
+  sheet(esc(d.name),`<div class="card"><a href="tel:${esc(d.phone)}">${esc(d.phone)}</a><div class="row"><span>মোট মাল নিয়েছি</span><b>৳${o.goods}</b></div><div class="row"><span>মোট টাকা দিয়েছি</span><b>৳${o.paid}</b></div>${balance(o)}</div>
+  <form>${field('মাল নিলাম (৳)','goods','','number','min="0" step="any"')}${field('টাকা দিলাম (৳)','paid','','number','min="0" step="any"')}${field('তারিখ','date',today(),'date','required')}${field('নোট','note')}<button>হিসাব যোগ করুন</button></form>
+  <button class="alt" data-a="dealerForm" data-id="${id}">তথ্য বদলান</button>
+  <h3>আগের হিসাব</h3>${logs.map(l=>`<div class="card"><div class="row"><b>${esc(l.date)}</b><button class="sm del" data-a="delEntry" data-id="${l.id}">মুছুন</button></div>মাল ৳${num(l.goods)} · দিয়েছি ৳${num(l.paid)}<br><small>${esc(l.note)}</small></div>`).join('')||'<div class="card">কোনো হিসাব নেই</div>'}
+  ${logs.length?'':`<button class="del" data-a="delDealer" data-id="${id}">ডিলার মুছুন</button>`}`,f=>{
+    const goods=num(f.goods.value),paid=num(f.paid.value);
+    if(!goods&&!paid)return alert('টাকার পরিমাণ লিখুন');
+    const b=writeBatch(db);b.set(ref('dealerlog'),{dealerId:id,date:f.date.value,goods,paid,note:f.note.value.trim()});save(b);dealer(id,d);
+  });
+}
+
 /* ---------- স্ক্রিন ---------- */
-const tabs={home:'আজ',med:'ওষুধ',pat:'রোগী',fol:'ফলোআপ',rep:'রিপোর্ট'};
+const tabs={home:'আজ',med:'ওষুধ',pat:'রোগী',fol:'ফলোআপ',dlr:'ডিলার',rep:'রিপোর্ট'};
 function render(){
   $('#nav').innerHTML=Object.entries(tabs).map(([k,v])=>`<button data-a="tab" data-id="${k}" class="${k===tab?'on':''}">${v}</button>`).join('');
   const m=$('#main'), active=document.activeElement?.id;
+  const exp=expiring();$('#banner').hidden=!exp.length;
+  if(exp.length)$('#banner').textContent=`⚠ ${exp.length}টি ওষুধ: ${exp[0].name} ${exp[0].power||''} - ${expText(exp[0].exp)}। দেখতে চাপ দিন`;
   if(tab==='home'){
-    const s=summary(today(),today()), f=follows().filter(v=>v.followUp<=today());
+    const s=summary(today(),today()), g=folGroups();
+    const low=data.medicines.filter(x=>num(x.stock)<=num(x.low)).length;
+    const card=(go,label,value,cls='')=>`<div class="card" data-a="tab" data-id="${go}">${label}<div class="big ${cls}">${value}</div></div>`;
+    m.innerHTML=`<h3>এক নজরে আজ</h3><div class="grid">${card('pat','আজকের রোগী',s.count)}${card('rep','আজকের আদায়','৳'+s.cash)}${card('fol','আজকের ফলোআপ',g.today.length)}${card('med','স্টক কম ওষুধ',low,'red')}</div><small>কোনো ঘরে চাপ দিলে সেই অধ্যায় খুলবে।</small>`;
+  }
+  if(tab==='med'){
+    const day=mday||today(), logs=data.stocklog.filter(l=>l.date===day);
+    const total=data.medicines.reduce((a,x)=>a+num(x.stock),0);
+    const worth=data.medicines.reduce((a,x)=>a+num(x.stock)*num(x.buy),0);
+    const part=(type,title)=>{
+      const rows={};
+      logs.filter(l=>l.type===type).forEach(l=>{const o=rows[l.name]??={qty:0,tk:0};o.qty+=num(l.qty);o.tk+=num(l.qty)*num(l.price);});
+      const list=Object.entries(rows), qty=list.reduce((a,[,o])=>a+o.qty,0), tk=list.reduce((a,[,o])=>a+o.tk,0);
+      return`<div class="card"><div class="row"><b>${title}: ${qty} টি</b><b>৳${tk}</b></div>${list.map(([n,o])=>`<div class="row"><small>${esc(n)} × ${o.qty}</small><small>৳${o.tk}</small></div>`).join('')}</div>`;
+    };
     const low=data.medicines.filter(x=>num(x.stock)<=num(x.low));
-    m.innerHTML=`<div class="grid"><div class="card">আজকের রোগী<div class="big">${s.count}</div></div><div class="card">আজকের আদায়<div class="big">৳${s.cash}</div></div><div class="card">ফলোআপ বাকি<div class="big">${f.length}</div></div><div class="card">স্টক কম<div class="big red">${low.length}</div></div></div>
-    <h3>আজ কোন রোগে কতজন</h3><div class="card">${table(s.dis,'জন')}</div>
-    <h3>আজ কোন ওষুধ গেল</h3><div class="card">${table(s.out,'')}</div>
-    <h3>আজ কোন ওষুধ এলো</h3><div class="card">${table(s.inn,'')}</div>
-    <h3>স্টক কম</h3><div class="card">${low.map(x=>`<div class="row"><span>${esc(x.name)} ${esc(x.power)}</span><b class="red">${num(x.stock)}</b></div>`).join('')||'<small>সব ঠিক আছে</small>'}</div>`;
+    const P=periods(), allOut=moved('out','');
+    const span=(label,inn,out)=>`<div class="row"><span>${label}</span><span>এলো <b>${inn}</b> · গেল <b>${out}</b></span></div>`;
+    m.innerHTML=`<div class="grid"><div class="card">ওষুধের ধরন<div class="big">${data.medicines.length}</div></div><div class="card">মোট স্টক<div class="big">${total} টি</div></div></div>
+    <div class="card">স্টকের মোট দাম (কেনা)<div class="big">৳${worth}</div></div>
+    <div class="card"><b>স্টকের হিসাব (টি)</b>${span('এ মাস',moved('in',P.month),moved('out',P.month))}${span('এ বছর',moved('in',P.year),moved('out',P.year))}${span('এ পর্যন্ত',total+allOut,allOut)}<div class="row"><span>এখন আছে</span><b>${total} টি</b></div></div>
+    <button class="alt" data-a="expiry">মেয়াদের হিসাব দেখুন</button>
+    <div class="card">কোন তারিখের আসা-যাওয়া<input type="date" id="mday" value="${day}"></div>
+    ${part('in','এলো')}${part('out','গেল')}
+    ${low.length?`<div class="card"><b class="red">স্টক কম: ${low.length} টি</b>${low.map(x=>`<div class="row"><small>${esc(x.name)} ${esc(x.power)}</small><small>${num(x.stock)} টি</small></div>`).join('')}</div>`:''}
+    <button data-a="medForm">+ নতুন ওষুধ</button><input id="q" placeholder="ওষুধ খুঁজুন..." value="${esc(q)}"><div id="list"></div>`;
+    $('#mday').onchange=e=>{mday=e.target.value;render();};
+  }
+  if(tab==='pat'){
+    const P=periods(), s=summary(today(),today()), all=summary('',today());
+    const box=(label,n,u='জন')=>`<div class="card">${label}<div class="big">${n} ${u}</div></div>`;
+    m.innerHTML=`<div class="grid">${box('আজ',patientsSince(P.day))}${box('এ সপ্তাহে',patientsSince(P.week))}${box('এ মাসে',patientsSince(P.month))}${box('এ বছরে',patientsSince(P.year))}${box('মোট রোগী',data.patients.length)}${box('মোট রোগের ধরন',Object.keys(all.dis).length,'টি')}</div>
+    <div class="card"><b>আজ কোন রোগে কতজন</b>${table(s.dis,'জন')}</div>
+    <div class="card"><details><summary><b>এ পর্যন্ত রোগ অনুযায়ী ভিজিট</b></summary>${table(all.dis,'বার')}</details></div>
+    <button data-a="patForm">+ নতুন রোগী</button><input id="q" placeholder="রোগী খুঁজুন..." value="${esc(q)}"><div id="list"></div>`;
   }
   if(tab==='med'||tab==='pat'){
-    m.innerHTML=`<button data-a="${tab==='med'?'medForm':'patForm'}">+ নতুন ${tab==='med'?'ওষুধ':'রোগী'}</button><input id="q" placeholder="খুঁজুন..." value="${esc(q)}"><div id="list"></div>`;
     $('#q').oninput=e=>{q=e.target.value;list();};
     list();
     if(active==='q'){const i=$('#q');i.focus();i.setSelectionRange(q.length,q.length);}
   }
   if(tab==='fol'){
-    m.innerHTML=follows().map(v=>{const p=find('patients',v.patientId)||{};return`<div class="card"><div class="row"><b>${esc(v.patientName)}</b><span class="${v.followUp<=today()?'red':''}">${esc(v.followUp)}</span></div><small>${esc(v.disease)}</small><div class="row"><a href="tel:${esc(p.phone)}">${esc(p.phone)}</a><span><button class="sm alt" data-a="patient" data-id="${v.patientId}">দেখুন</button> <button class="sm" data-a="done" data-id="${v.id}">হয়ে গেছে</button></span></div></div>`;}).join('')||'<div class="card">কোনো ফলোআপ নেই</div>';
+    const g=folGroups(), names={today:'আজ',yesterday:'গতকাল',older:'আরও আগের',next:'সামনের'};
+    m.innerHTML=`<div class="grid">${Object.entries(names).map(([k,v])=>`<div class="card" data-a="folTab" data-id="${k}" ${k===folTab?'style="outline:3px solid #0f766e"':''}>${v}<div class="big">${g[k].length} জন</div></div>`).join('')}</div>
+    <h3>${names[folTab]}ের ফলোআপ</h3>`.replace('আজের','আজকের').replace('আরও আগেরের','আরও আগের').replace('সামনেরের','সামনের')+(g[folTab].map(v=>{const p=find('patients',v.patientId)||{};return`<div class="card"><div class="row"><b>${esc(v.patientName)}</b><span>${esc(v.followUp)}</span></div><small>${esc(v.disease)}</small><div class="row"><a href="tel:${esc(p.phone)}">${esc(p.phone)}</a><span><button class="sm alt" data-a="patient" data-id="${v.patientId}">দেখুন</button> <button class="sm" data-a="done" data-id="${v.id}">হয়ে গেছে</button></span></div></div>`;}).join('')||'<div class="card">কেউ নেই</div>');
+  }
+  if(tab==='dlr'){
+    const P=periods(), o=dealerSum(), owe=data.dealers.reduce((a,d)=>{const x=dealerSum(d.id);return a+Math.max(0,x.goods-x.paid);},0);
+    const box=(label,v,cls='')=>`<div class="card">${label}<div class="big ${cls}">৳${v}</div></div>`;
+    m.innerHTML=`<div class="grid">${box('এ মাসে মাল',dealerSum('',P.month).goods)}${box('এ বছরে মাল',dealerSum('',P.year).goods)}${box('এ পর্যন্ত মাল',o.goods)}${box('এ পর্যন্ত দিয়েছি',o.paid)}</div>${box('ডিলার মোট পাবে',owe,'red')}
+    <button data-a="dealerForm">+ নতুন ডিলার</button>${data.dealers.map(d=>{const x=dealerSum(d.id);return`<div class="card" data-a="dealer" data-id="${d.id}"><b>${esc(d.name)}</b><br><small>মাল ৳${x.goods} · দিয়েছি ৳${x.paid}</small><br>${balance(x)}</div>`;}).join('')||'<div class="card">কোনো ডিলার নেই</div>'}`;
   }
   if(tab==='rep'){
     const s=summary(from,to), due=data.patients.reduce((a,p)=>a+Math.max(0,dueOf(p.id)),0);
     m.innerHTML=`<div class="card">শুরু<input type="date" id="from" value="${from}">শেষ<input type="date" id="to" value="${to}"></div>
     <div class="grid"><div class="card">মোট ভিজিট<div class="big">${s.count}</div></div><div class="card">মোট আদায়<div class="big">৳${s.cash}</div></div></div>
     <div class="card">সব মিলিয়ে বাকি<div class="big red">৳${due}</div></div>
-    <h3>রোগ অনুযায়ী</h3><div class="card">${table(s.dis,'জন')}</div><h3>ওষুধ গেল</h3><div class="card">${table(s.out,'')}</div><h3>ওষুধ এলো</h3><div class="card">${table(s.inn,'')}</div>`;
+    <h3>রোগ অনুযায়ী</h3><div class="card">${table(s.dis,'জন')}</div>`;
     $('#from').onchange=e=>{from=e.target.value;render();};
     $('#to').onchange=e=>{to=e.target.value;render();};
   }
@@ -165,7 +283,7 @@ function render(){
 function list(){
   const k=q.toLowerCase(), has=(...a)=>a.join(' ').toLowerCase().includes(k);
   $('#list').innerHTML=(tab==='med'
-    ?data.medicines.filter(x=>has(x.name,x.power,x.use)).sort((a,b)=>a.name.localeCompare(b.name)).map(x=>`<div class="card"><div class="row"><b>${esc(x.name)} ${esc(x.power)}</b><span class="big ${num(x.stock)<=num(x.low)?'red':''}">${num(x.stock)}</span></div><small>${esc(x.use)}</small><div class="row"><button class="alt" data-a="stock" data-id="${x.id}" data-t="in">+ এলো</button><button class="alt" data-a="stock" data-id="${x.id}" data-t="out">− গেল</button><button class="alt" data-a="medForm" data-id="${x.id}">বদলান</button></div></div>`)
+    ?data.medicines.filter(x=>has(x.name,x.power,x.use)).sort((a,b)=>a.name.localeCompare(b.name)).map((x,i)=>{const gone=moved('out','',x.id);return`<div class="card"><div class="row"><b>${i+1}. ${esc(x.name)} ${esc(x.power)}</b><span class="big ${num(x.stock)<=num(x.low)?'red':''}">${num(x.stock)}</span></div><div>মোট ${num(x.stock)+gone} · গেছে ${gone} · আছে ${num(x.stock)}</div>${x.exp?`<div class="${daysLeft(x.exp)<=num(look().days)?'red':''}">${expText(x.exp)}</div>`:''}<small>${esc(x.use)}</small><br><small>কেনা ৳${num(x.buy)} · বিক্রি ৳${num(x.sell)}</small><div class="row"><button class="alt" data-a="stock" data-id="${x.id}" data-t="in">+ এলো</button><button class="alt" data-a="stock" data-id="${x.id}" data-t="out">− গেল</button><button class="alt" data-a="medForm" data-id="${x.id}">বদলান</button></div></div>`;})
     :data.patients.filter(p=>has(p.name,p.phone,p.address)).sort((a,b)=>a.name.localeCompare(b.name)).map(p=>`<div class="card row" data-a="patient" data-id="${p.id}"><div><b>${esc(p.name)}</b><br><small>${esc(p.phone)} ${esc(p.address)}</small></div>${dueOf(p.id)>0?`<b class="red">বাকি ৳${dueOf(p.id)}</b>`:''}</div>`)
   ).join('')||'<div class="card">কিছু পাওয়া যায়নি</div>';
 }
@@ -182,21 +300,34 @@ const field=(label,name,val='',type='text',extra='')=>`<label>${label}<input nam
 
 function medForm(id){
   const x=id?find('medicines',id):{};
-  sheet(id?'ওষুধ বদলান':'নতুন ওষুধ',`<form>${field('ওষুধের নাম','name',x.name,'text','required')}${field('শক্তি (30, 200, Q)','power',x.power)}${field('কোন সমস্যায় দেন','use',x.use)}${id?'':field('এখন স্টকে কত','stock',0,'number','min="0"')}${field('কততে নামলে সতর্ক করবে','low',x.low??2,'number','min="0"')}<button>সেভ</button></form>${id?`<button class="del" data-a="delMed" data-id="${id}">ওষুধ মুছুন</button>`:''}`,f=>{
-    const d={name:f.name.value.trim(),power:f.power.value.trim(),use:f.use.value.trim(),low:num(f.low.value)};
+  sheet(id?'ওষুধ বদলান':'নতুন ওষুধ',`<form>${field('ওষুধের নাম','name',x.name,'text','required')}${field('শক্তি (30, 200, Q)','power',x.power)}${field('কোন সমস্যায় দেন','use',x.use)}${id?'':field('এখন স্টকে কত','stock',0,'number','min="0"')}${field('প্রতিটির কেনা দাম (৳)','buy',x.buy??'','number','min="0" step="any"')}${field('প্রতিটির বিক্রি দাম (৳)','sell',x.sell??'','number','min="0" step="any"')}${field('মেয়াদ শেষের তারিখ','exp',x.exp||'','date')}${field('কততে নামলে সতর্ক করবে','low',x.low??2,'number','min="0"')}<button>সেভ</button></form>${id?`<button class="del" data-a="delMed" data-id="${id}">ওষুধ মুছুন</button>`:''}`,f=>{
+    const d={name:f.name.value.trim(),power:f.power.value.trim(),use:f.use.value.trim(),low:num(f.low.value),buy:num(f.buy.value),sell:num(f.sell.value),exp:f.exp.value};
     const b=writeBatch(db),r=ref('medicines',id);
-    if(id)b.update(r,d);else b.set(r,{...d,stock:num(f.stock.value)});
+    if(id)b.update(r,d);else{
+      const n=num(f.stock.value);b.set(r,{...d,stock:n});
+      if(n>0)b.set(ref('stocklog'),{medId:r.id,name:(d.name+' '+d.power).trim(),qty:n,type:'in',date:today(),price:d.buy,visitId:''});
+    }
     save(b);close_();
   });
 }
-const logStock=(b,med,qty,type,date,visitId='')=>{
-  b.set(ref('stocklog'),{medId:med.id,name:(med.name+' '+(med.power||'')).trim(),qty,type,date,visitId});
+const logStock=(b,med,qty,type,date,visitId='',price=num(type==='in'?med.buy:med.sell))=>{
+  b.set(ref('stocklog'),{medId:med.id,name:(med.name+' '+(med.power||'')).trim(),qty,type,date,visitId,price});
   b.update(ref('medicines',med.id),{stock:increment(type==='in'?qty:-qty)});
 };
 function stockForm(id,type){
   const x=find('medicines',id);
-  sheet(`${esc(x.name)} ${type==='in'?'এলো':'গেল'}`,`<form>${field('পরিমাণ','qty','','number','min="1" required')}${field('তারিখ','date',today(),'date','required')}<button>সেভ</button></form>`,f=>{
-    const b=writeBatch(db);logStock(b,x,num(f.qty.value),type,f.date.value);save(b);close_();
+  sheet(`${esc(x.name)} ${type==='in'?'এলো':'গেল'}`,`<form>${field('পরিমাণ (কয়টি)','qty','','number','min="1" required')}${field(type==='in'?'প্রতিটির কেনা দাম (৳)':'প্রতিটির বিক্রি দাম (৳)','price',num(type==='in'?x.buy:x.sell),'number','min="0" step="any"')}${field('তারিখ','date',today(),'date','required')}${type==='in'?`${field('নতুন মালের মেয়াদ (থাকলে)','exp','','date')}<label>কোন ডিলার থেকে<select name="dealer"><option value="">ডিলার ছাড়া</option>${data.dealers.map(d=>`<option value="${d.id}">${esc(d.name)}</option>`).join('')}</select></label>${field('ডিলারকে এখন কত দিলেন (৳)','paid','','number','min="0" step="any"')}`:''}<button>সেভ</button></form>`,f=>{
+    const b=writeBatch(db);const price=num(f.price.value);
+    logStock(b,x,num(f.qty.value),type,f.date.value,'',price);
+    if(type==='in'){
+      const e=f.exp.value, change={buy:price};
+      /* পুরোনো মাল থাকলে আগে যেটার মেয়াদ শেষ সেটাই রাখা হয় */
+      if(e&&(!x.exp||num(x.stock)<=0||e<x.exp))change.exp=e;
+      b.update(ref('medicines',id),change);
+      if(f.dealer.value)b.set(ref('dealerlog'),{dealerId:f.dealer.value,date:f.date.value,goods:num(f.qty.value)*price,paid:num(f.paid.value),note:x.name+' × '+f.qty.value});
+      else if(num(f.paid.value))return alert('টাকা দিলে ডিলার বাছুন');
+    }
+    save(b);close_();
   });
 }
 function patForm(id){
@@ -249,9 +380,21 @@ function delVisit(id){
   save(b);patient(v.patientId);
 }
 function settings(){
-  sheet('সেটিংস',`<div class="card"><small>${esc(auth.currentUser.email.split('@')[0])}</small></div><form>${field('নতুন অ্যাপ PIN (কমপক্ষে ৪ সংখ্যা)','pin','','password','inputmode="numeric" minlength="4" required')}<button>PIN সেট করুন</button></form><button class="alt" data-a="backup">ব্যাকআপ ফাইল নামান</button><button class="del" data-a="logout">লগআউট</button>`,async f=>{
-    localStorage.setItem(pinKey(),await hash(f.pin.value));alert('PIN সেট হয়েছে');close_();
-  });
+  const l=look(), has=!!localStorage.getItem(pinKey());
+  sheet('সেটিংস',`<div class="card"><small>${esc(auth.currentUser.email.split('@')[0])}</small></div>
+  <div class="card"><b>অ্যাপ PIN</b><form id="pin">${has?field('পুরোনো PIN','old','','password','inputmode="numeric" required'):''}${field('নতুন PIN (কমপক্ষে ৪ সংখ্যা)','pin','','password','inputmode="numeric" minlength="4" required')}<button>${has?'PIN বদলান':'PIN সেট করুন'}</button></form></div>
+  <div class="card"><b>রঙ</b><div class="sw">${COLORS.map(c=>`<button style="background:${c}" data-a="color" data-id="${c}" class="${c===l.color?'on':''}" aria-label="রঙ"></button>`).join('')}</div><button class="alt" data-a="dark">${l.dark?'☀ লাইট করুন':'🌙 ডার্ক করুন'}</button></div>
+  <div class="card"><form id="nm">${field('ক্লিনিকের নাম','name',l.name,'text','required maxlength="40"')}${field('মেয়াদের কত দিন আগে সতর্ক করবে','days',l.days,'number','min="1" required')}<button>সেভ</button></form></div>
+  <button class="alt" data-a="allow">নোটিফিকেশন চালু করুন</button><button class="alt" data-a="backup">ব্যাকআপ ফাইল নামান</button><button class="del" data-a="logout">লগআউট</button>`);
+  $('#pin').onsubmit=async e=>{e.preventDefault();const f=e.target;
+    if(has&&await hash(f.old.value)!==localStorage.getItem(pinKey()))return alert('পুরোনো PIN ভুল');
+    localStorage.setItem(pinKey(),await hash(f.pin.value));alert('PIN সেভ হয়েছে');close_();};
+  $('#nm').onsubmit=e=>{e.preventDefault();const f=e.target;setLook({name:f.name.value.trim(),days:num(f.days.value)});applyLook();render();close_();};
+}
+async function allow(){
+  if(!('Notification' in window))return alert('এই ব্রাউজারে নোটিফিকেশন নেই');
+  if(await Notification.requestPermission()!=='granted')return alert('অনুমতি দেওয়া হয়নি');
+  localStorage.removeItem('noted');alert('নোটিফিকেশন চালু হয়েছে');notifyExpiry();
 }
 function backup(){
   const a=document.createElement('a');
@@ -263,11 +406,14 @@ document.addEventListener('click',e=>{
   const el=e.target.closest('[data-a]');if(!el)return;
   const {a,id,t}=el.dataset;
   const remove=(n)=>{if(confirm('সত্যিই মুছবেন?')){const b=writeBatch(db);b.delete(ref(n,id));save(b);close_();}};
-  ({tab:()=>{tab=id;q='';render();scrollTo(0,0);},close:close_,settings,backup,
+  ({tab:()=>{tab=id;q='';render();scrollTo(0,0);},folTab:()=>{folTab=id;render();},close:close_,settings,backup,
     logout:()=>{if(confirm('লগআউট করবেন?'))signOut(auth);},
     medForm:()=>medForm(id),stock:()=>stockForm(id,t),patForm:()=>patForm(id),patient:()=>patient(id),
     visit:()=>visitForm(id),pay:()=>payForm(id),delVisit:()=>delVisit(id),
-    delMed:()=>remove('medicines'),delPat:()=>remove('patients'),
+    delMed:()=>remove('medicines'),expiry:expirySheet,allow,
+    color:()=>{setLook({color:id});applyLook();settings();},dark:()=>{setLook({dark:!look().dark});applyLook();settings();},
+    dealerForm:()=>dealerForm(id),dealer:()=>dealer(id),delDealer:()=>remove('dealers'),
+    delEntry:()=>{const l=find('dealerlog',id);if(confirm('সত্যিই মুছবেন?')){const b=writeBatch(db);b.delete(ref('dealerlog',id));save(b);dealer(l.dealerId);}},delPat:()=>remove('patients'),
     done:()=>{const b=writeBatch(db);b.update(ref('visits',id),{followDone:true});save(b);}
   })[a]?.();
 });
