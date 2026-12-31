@@ -52,6 +52,21 @@ button.sm{width:auto;padding:7px 12px}
 </head>
 <body>
 <div id="gate" class="center">লোড হচ্ছে...</div>
+<script>
+/* অনেকক্ষণ আটকে থাকলে কারণ দেখাবে */
+(function(){
+  var err='';
+  addEventListener('error',function(e){err=e.message||(e.target&&e.target.tagName==='SCRIPT'?'Firebase ফাইল লোড হয়নি':err);},true);
+  addEventListener('unhandledrejection',function(e){err=String(e.reason&&e.reason.message||e.reason);});
+  setTimeout(function(){
+    var g=document.getElementById('gate');
+    if(g.hidden||g.textContent.trim()!=='লোড হচ্ছে...')return;
+    g.innerHTML='<p>অ্যাপ লোড হতে পারছে না।</p><p>ইন্টারনেট দেখে আবার চেষ্টা করুন।</p><p><button type="button" style="padding:12px 24px;font-size:18px">আবার চেষ্টা</button></p><p><small></small></p>';
+    g.querySelector('button').onclick=function(){location.reload();};
+    g.querySelector('small').textContent='কারণ: '+(err||(navigator.onLine?'Firebase থেকে সাড়া আসছে না':'ইন্টারনেট বন্ধ'));
+  },15000);
+})();
+</script>
 <div id="app" hidden>
 <header><b id="title">সেবা হোমিও হল</b><button data-a="settings">সেটিংস</button></header>
 <div id="banner" data-a="expiry" hidden></div>

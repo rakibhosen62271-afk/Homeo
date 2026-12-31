@@ -8,10 +8,20 @@ self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch',e=>{
   const u=new URL(e.request.url);
   if(e.request.method!=='GET'||(u.origin!==location.origin&&u.hostname!=='www.gstatic.com'))return;
-  e.respondWith(fetch(e.request).then(r=>{
+  const saved=()=>caches.match(e.request,{ignoreSearch:true});
+  const net=()=>fetch(e.request).then(r=>{
     if(r.ok){const copy=r.clone();caches.open(CACHE).then(c=>c.put(e.request,copy));}
     return r;
-  }).catch(()=>caches.match(e.request,{ignoreSearch:true})));
+  });
+  // Firebase-এর ফাইল বদলায় না, তাই জমানোটা আগে
+  if(u.hostname==='www.gstatic.com'){e.respondWith(saved().then(c=>c||net()));return;}
+  // নিজের ফাইল: নেট ৪ সেকেন্ডে সাড়া না দিলে জমানোটা
+  const fresh=net();
+  e.waitUntil(fresh.catch(()=>{}));
+  e.respondWith(Promise.race([
+    fresh,
+    new Promise(ok=>setTimeout(ok,4000)).then(saved).then(c=>c||fresh)
+  ]).catch(()=>saved()));
 });
 // নোটিফিকেশনে চাপ দিলে অ্যাপ খুলবে
 self.addEventListener('notificationclick',e=>{
